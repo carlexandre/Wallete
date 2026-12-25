@@ -284,7 +284,7 @@ export function demo(): State {
   const data = fresh(),
     m = month(today());
   data.cards.main = {
-    name: "Nubank",
+    name: "Meu cartão",
     close: 18,
     due: 25,
     dueNext: false,

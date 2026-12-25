@@ -1011,7 +1011,7 @@ function Workspace({
         <CreditCard />
       </span>
       <span className="grow">
-        <b>Fatura {card.name}</b>
+        <b>Fatura</b>
         <small>
           {payable.length
             ? title(closingForPayment) +
@@ -1105,7 +1105,7 @@ function Workspace({
       <div className="stack">
         <section className="hero violet">
           <span>
-            {card.name} ·{" "}
+            Fatura ·{" "}
             {!billTotal
               ? "Sem compras"
               : !billDue
@@ -1640,7 +1640,7 @@ function Workspace({
                 kind: "cards",
                 id: "main",
                 value: {
-                  name: String(f.get("name")).trim(),
+                  name: String(f.get("name")).trim() || defaultCard.name,
                   limit: cents(String(f.get("limit") || 0)),
                   close: Number(f.get("close")),
                   due: Number(f.get("due")),
@@ -1653,8 +1653,12 @@ function Workspace({
         >
           <h2>Meu cartão</h2>
           <label>
-            Nome
-            <input required name="name" defaultValue={card.name} />
+            Nome do cartão (opcional)
+            <input
+              name="name"
+              placeholder={defaultCard.name}
+              defaultValue={card.name === defaultCard.name ? "" : card.name}
+            />
           </label>
           <CycleFields card={card} selected={m} />
           <label>
@@ -2253,7 +2257,7 @@ function Workspace({
           <p className="apple-note">
             {k === "appleTest" && <b>Teste · Nada será salvo. </b>}
             Confira o valor em reais, a loja e a categoria. Verifique se usou
-            crédito ou débito no {card.name}.
+            crédito ou débito.
           </p>
         )}
         <div className="choices">
@@ -2374,7 +2378,7 @@ function Workspace({
           <>
             <div className="two invoice-fields">
               <label>
-                Fatura · {card.name}
+                Fatura
                 <input
                   type="month"
                   required

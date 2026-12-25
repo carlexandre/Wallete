@@ -85,7 +85,7 @@ export type Card = {
   keepClosingMonth?: boolean;
 };
 export const defaultCard: Card = {
-  name: "Nubank",
+  name: "Meu cartão",
   close: 18,
   due: 25,
   dueNext: true,

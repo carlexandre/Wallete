@@ -209,15 +209,16 @@ export function PushGuide({
       title: "Abra sua automação",
       text: (
         <>
-          No app <b>Shortcuts → Automation</b>, abra a automação do {card}. Se
-          já montou o bloco Text, mantenha esse bloco. Remova <b>URL Encode</b>,
-          o segundo <b>Text</b>, <b>URL</b> e <b>Open URLs</b>, se existirem.
+          No app <b>Shortcuts → Automation</b>, abra a automação do seu cartão.
+          Se já montou o bloco Text, mantenha esse bloco. Remova{" "}
+          <b>URL Encode</b>, o segundo <b>Text</b>, <b>URL</b> e{" "}
+          <b>Open URLs</b>, se existirem.
         </>
       ),
       visual: (
         <div>
           <Wallet />
-          Receive transaction as input
+          {card} · Receive transaction as input
         </div>
       ),
       action: (

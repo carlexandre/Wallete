@@ -93,7 +93,7 @@ export function AppleGuide({
       title: "Selecione o cartão",
       text: (
         <>
-          Em <b>Quando eu aproximar</b>, marque o cartão {card} da Carteira. Se
+          Em <b>Quando eu aproximar</b>, marque seu cartão na Carteira. Se
           aparecer, escolha <b>Executar Imediatamente</b>. Toque em{" "}
           <b>Seguinte</b>.
         </>

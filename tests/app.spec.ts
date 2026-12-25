@@ -21,7 +21,8 @@ for (const width of [375, 820, 1366])
       .locator("section.panel")
       .filter({ has: p.getByRole("heading", { name: "Pagamentos" }) });
     await expect(payments.getByText("Mercado São Luiz")).toHaveCount(0);
-    await payments.getByRole("button", { name: /Fatura Nubank/ }).click();
+    await payments.getByText("Fatura", { exact: true }).click();
+    await expect(p.locator(".hero")).not.toContainText("Nubank");
     await expect(p.getByText("Mercado São Luiz")).toBeVisible();
     await btn("Início").click();
     await p.screenshot({
@@ -43,7 +44,7 @@ for (const width of [375, 820, 1366])
     await p.getByLabel("Valor total").fill("300,00");
     await p.getByPlaceholder("Ex. Mercado São Luiz").fill("Mercado teste");
     await p
-      .getByLabel("Fatura ·")
+      .getByLabel("Fatura", { exact: true })
       .fill(
         await p.evaluate(() =>
           new Date().toLocaleDateString("sv-SE").slice(0, 7),
@@ -71,6 +72,7 @@ for (const width of [375, 820, 1366])
     await p.locator('input[name="m"]').fill("2026-12");
     await btn("Ir para o mês").click();
     await btn("Editar cartão").click();
+    await p.getByLabel("Nome do cartão").fill("Cartão de teste");
     await p.getByLabel("Dia de fechamento").fill("27");
     await p.getByLabel("Dia de vencimento").fill("4");
     await p.getByLabel("Mês do vencimento").selectOption("next");
@@ -81,11 +83,13 @@ for (const width of [375, 820, 1366])
     await expect(p.locator(".hero")).toContainText("04/01/2027");
     await btn("Próximo mês").click();
     await btn("Início").click();
-    const invoice = payments.getByRole("button", { name: /Fatura Nubank/ });
+    const invoice = payments.getByRole("button", { name: /^Fatura / });
+    await expect(invoice.locator("b")).toHaveText("Fatura");
     await expect(invoice).toContainText("04/01/2027");
     await invoice.click();
     await expect(period).toContainText(/dezembro 2026/i);
     await btn("Editar cartão").click();
+    await expect(p.getByLabel("Nome do cartão")).toHaveValue("Cartão de teste");
     const keep = p.getByRole("switch", { name: "Manter gastos no mês atual" });
     await expect(preview).toContainText(/janeiro 2027/i);
     await keep.check();
