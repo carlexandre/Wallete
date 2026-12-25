@@ -10,7 +10,8 @@ import {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
-import { MailCheck, Copy, Smartphone } from "lucide-react";
+import { MailCheck } from "lucide-react";
+import { AppleGuide } from "./AppleGuide";
 import { registerSW } from "virtual:pwa-register";
 import {
   ChartPie,
@@ -96,6 +97,8 @@ const Chart = lazy(() => import("./Chart"));
 const tabs = ["Início", "Fatura", "Gastos", "Extrato", "Ajustes"];
 const icons = [House, CreditCard, ChartPie, ReceiptText, Settings2];
 const review = new URLSearchParams(location.search).has("revisar");
+const guideLink =
+  !review && new URLSearchParams(location.search).get("guia") === "apple-pay";
 let incoming = review ? applePurchase(location.hash) : null;
 if (review && location.hash) history.replaceState(null, "", "/?revisar=1");
 const now = () => month(today());
@@ -394,6 +397,15 @@ function Root() {
       wait(false);
     }
   }
+  if (guideLink)
+    return (
+      <Workspace
+        uid=""
+        exit={() => location.replace("/")}
+        toggle={toggle}
+        update={false}
+      />
+    );
   if (uid === null)
     return (
       <div className="center">
@@ -562,134 +574,6 @@ function Root() {
     </main>
   );
 }
-function AppleGuide({ card, preview }: { card: string; preview: () => void }) {
-  const url = location.origin + "/?revisar=1#";
-  const [copy, setCopy] = useState<"ready" | "done" | "manual">("ready");
-  const link = useRef<HTMLInputElement>(null);
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopy("done");
-    } catch {
-      link.current?.focus();
-      link.current?.select();
-      setCopy("manual");
-    }
-  }
-  return (
-    <section className="stack apple-guide">
-      <div>
-        <span className="eyebrow">APPLE PAY · IPHONE</span>
-        <h2>Do pagamento ao registro</h2>
-        <p>
-          Receba o valor e a loja da Carteira, confira a categoria sugerida e
-          confirme a compra.
-        </p>
-      </div>
-      <ol>
-        <li>
-          <div>
-            <b>Copie o início do link, incluindo o #</b>
-            <input
-              ref={link}
-              aria-label="Link para o Atalhos"
-              readOnly
-              value={url}
-              onFocus={(e) => e.target.select()}
-            />
-            <button className="primary" onClick={copyLink}>
-              {copy === "done" ? <Check /> : <Copy />}
-              <span aria-live="polite">
-                {copy === "done" ? "Link copiado" : "Copiar link"}
-              </span>
-            </button>
-            {copy === "manual" && (
-              <small role="status">
-                Toque e segure o link e escolha Copiar.
-              </small>
-            )}
-          </div>
-        </li>
-        <li>
-          <div>
-            <b>Escolha o cartão no iPhone</b>
-            <p>
-              Abra <strong>Atalhos → Automação → +</strong> e escolha{" "}
-              <strong>Transação</strong>. Se for a primeira vez, toque em Nova
-              Automação.
-            </p>
-            <p>
-              Selecione o cartão {card} da Carteira para acionar ao aproximar.
-              Marque <strong>Executar Imediatamente</strong> se disponível e
-              toque em Seguinte.
-            </p>
-          </div>
-        </li>
-        <li>
-          <div>
-            <b>Monte a ação Texto</b>
-            <p>
-              Em Nova Automação em Branco, adicione <strong>Texto</strong>.
-              Insira duas variáveis de <strong>Entrada do Atalho</strong>{" "}
-              separadas por um ponto e vírgula.
-            </p>
-            <div className="apple-tokens">
-              <span>Valor</span>;<span>Estabelecimento</span>
-            </div>
-            <p>
-              Toque em cada variável para escolher a propriedade. Use{" "}
-              <strong>Valor (Amount)</strong> na primeira e{" "}
-              <strong>Comerciante (Merchant)</strong> na segunda. Digite apenas
-              o separador.
-            </p>
-          </div>
-        </li>
-        <li>
-          <div>
-            <b>Codifique o texto e abra o link</b>
-            <p>
-              Adicione <strong>Codificar URL</strong> usando o Texto anterior.
-              Depois, em <strong>Abrir URLs</strong>, cole o início do link e
-              insira o resultado codificado logo após o #, sem espaço. Salve.
-            </p>
-            <div className="apple-tokens">
-              …/?revisar=1#<span>Texto codificado</span>
-            </div>
-          </div>
-        </li>
-      </ol>
-      <div className="apple-note">
-        <b>O que acontece depois?</b>
-        <p>
-          Confira valor, loja, crédito ou débito e categoria. Se o iPhone não
-          enviar algum dado, complete o campo. Use apenas compras em reais.
-        </p>
-        <small>
-          Pode ser preciso desbloquear o iPhone e entrar no navegador, mesmo com
-          o app instalado.
-        </small>
-      </div>
-      <button className="primary" onClick={preview}>
-        <Smartphone /> Testar sem salvar
-      </button>
-      <details>
-        <summary>Não encontrei Transação</summary>
-        <p>
-          Confira se o cartão está na Carteira do iPhone e se há atualizações do
-          iOS. Se a opção não aparecer, use a revisão manual em Ajustes.
-        </p>
-        <a
-          className="link"
-          href="https://support.apple.com/pt-br/guide/shortcuts/apd65c67538a/ios"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Ajuda da Apple ↗
-        </a>
-      </details>
-    </section>
-  );
-}
 type Modal =
   | "appleGuide"
   | "appleTest"
@@ -725,7 +609,7 @@ function Workspace({
     [tab, go] = useState(0),
     [m, select] = useState(now()),
     [hidden, conceal] = useState(false);
-  const [modal, open] = useState<Modal | null>(null),
+  const [modal, open] = useState<Modal | null>(guideLink ? "appleGuide" : null),
     [row, pick] = useState<Row>(),
     [paidRows, choose] = useState<Row[]>([]),
     [category, filter] = useState("all");
@@ -771,6 +655,9 @@ function Workspace({
       dialog.current?.scrollTo(0, 0);
     } else dialog.current?.close();
   }, [modal, !!state]);
+  useEffect(() => {
+    if (guideLink && !modal) location.replace("/");
+  }, [modal]);
   const card = state?.data.cards.main || defaultCard;
   function blank(): Entry {
     return {
@@ -1432,7 +1319,7 @@ function Workspace({
           </span>
           <span className="grow">
             <b>Configurar Apple Pay</b>
-            <small>Valor e loja pelo Atalhos em 4 passos</small>
+            <small>Guia visual do Atalhos para iPhone</small>
           </span>
           <ChevronRight />
         </button>
@@ -1595,7 +1482,13 @@ function Workspace({
   );
   function renderForm(k: Modal): ReactNode {
     if (k === "appleGuide")
-      return <AppleGuide card={card.name} preview={() => startApple(true)} />;
+      return (
+        <AppleGuide
+          card={card.name}
+          preview={() => startApple(true)}
+          close={() => open(null)}
+        />
+      );
     const apple = k === "shortcut" || k === "appleTest";
     const primary = (label: string) => (
       <button disabled={busy} className="primary">

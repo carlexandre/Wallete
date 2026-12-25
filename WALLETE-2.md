@@ -18,7 +18,7 @@ O aplicativo aguarda a confirmação antes de iniciar a leitura dos dados financ
 
 ## Atalhos no iPhone
 
-Abra **Ajustes → Configurar Apple Pay** para copiar o link e seguir o guia. **Testar sem salvar** simula o formulário e não valida a configuração do iOS. Em Ajustes, **Revisar compra manualmente** abre o formulário real.
+Abra **Ajustes → Configurar Apple Pay** ou o [guia visual no iPhone](https://wallete.vercel.app/?guia=apple-pay). Volte ao Wallete após cada etapa. O guia lembra o passo neste navegador. **Testar sem salvar** simula o formulário e não valida a configuração do iOS. Em Ajustes, **Revisar compra manualmente** abre o formulário real.
 
 1. No iPhone, abra **Atalhos → Automação → + → Transação** e selecione o cartão. Escolha executar imediatamente, se disponível.
 2. Adicione **Texto**. Insira a variável **Entrada do Atalho** duas vezes, com um ponto e vírgula entre elas. Na primeira escolha **Valor (Amount)** e na segunda **Comerciante (Merchant)**. Exemplo do resultado: `42,90;Mercado São Luiz`.

@@ -140,11 +140,20 @@ test("Guia, simulação e link de revisão", async ({ browser }) => {
   await tap("Explorar com dados fictícios");
   await tap("Ajustes");
   await page.getByRole("button", { name: /Configurar Apple Pay/ }).tap();
+  await expect(page.getByText("Passo 1 de 9")).toBeVisible();
+  for (let i = 1; i < 5; i++) await tap("Próximo passo");
+  await tap("Fechar");
+  await page.getByRole("button", { name: /Configurar Apple Pay/ }).tap();
+  await expect(page.getByText("Passo 5 de 9")).toBeVisible();
+  await tap("Próximo passo");
+  await tap("Próximo passo");
   const link = page.getByLabel("Link para o Atalhos");
   await expect(link).toHaveValue(root + "/?revisar=1#");
   await page.screenshot({ path: ".local/apple.png", scale: "css" });
   await tap("Copiar link");
-  await expect(page.getByText(/Link copiado|Toque e segure/)).toBeVisible();
+  await expect(page.getByText(/Copiado|Toque e segure/)).toBeVisible();
+  await tap("Próximo passo");
+  await tap("Próximo passo");
   await tap("Testar sem salvar");
   await expect(page.getByLabel("Valor total")).toHaveValue("42,90");
   await tap("Débito");
@@ -155,7 +164,7 @@ test("Guia, simulação e link de revisão", async ({ browser }) => {
   await page.getByLabel("Valor total").fill("12,34");
   await page.getByPlaceholder("Ex. Mercado São Luiz").fill("Compra de teste");
   await tap("Encerrar teste e voltar ao guia");
-  await tap("Fechar");
+  await tap("Concluir guia");
   await tap("Extrato");
   await expect(page.getByText("Compra de teste")).toHaveCount(0);
   await page.goto(root + "/?revisar=1");
@@ -180,5 +189,27 @@ test("Guia, simulação e link de revisão", async ({ browser }) => {
   await tap("Confirmar compra");
   await tap("Extrato");
   await expect(page.getByText(merchant, { exact: true })).toHaveCount(1);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(root + "/?guia=apple-pay");
+  for (let i = 1; i <= 9; i++) {
+    await expect(page.getByText("Passo " + i + " de 9")).toBeVisible();
+    expect(
+      await page
+        .locator("dialog")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBeTruthy();
+    if (i === 5) {
+      await page.reload();
+      await expect(page.getByText("Passo 5 de 9")).toBeVisible();
+      await page.screenshot({ path: ".local/guide-5.png", scale: "css" });
+    }
+    if (i !== 9) await tap("Próximo passo");
+  }
+  await tap("Recomeçar guia");
+  await expect(page.getByText("Passo 1 de 9")).toBeVisible();
+  await tap("Fechar");
+  await expect(
+    page.getByRole("button", { name: "Entrar", exact: true }),
+  ).toBeVisible();
   await page.close();
 });
