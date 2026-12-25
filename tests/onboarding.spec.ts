@@ -140,10 +140,20 @@ test("Guia, simulação e link de revisão", async ({ browser }) => {
   await tap("Explorar com dados fictícios");
   await tap("Ajustes");
   await page.getByRole("button", { name: /Configurar Apple Pay/ }).tap();
+  await expect(page.getByText("Passo 1 de 7")).toBeVisible();
+  await tap("Ver instruções");
+  await tap("Próximo passo");
+  await tap("Próximo passo");
+  await expect(page.getByLabel("Copiar endereço")).toHaveValue(
+    root + "/api/push",
+  );
+  await tap("Voltar ao início do guia");
+  await tap("Usar o guia anterior pelo Safari");
   await expect(page.getByText("Passo 1 de 9")).toBeVisible();
   for (let i = 1; i < 5; i++) await tap("Próximo passo");
   await tap("Fechar");
   await page.getByRole("button", { name: /Configurar Apple Pay/ }).tap();
+  await tap("Usar o guia anterior pelo Safari");
   await expect(page.getByText("Passo 5 de 9")).toBeVisible();
   await tap("Próximo passo");
   await tap("Próximo passo");
@@ -191,6 +201,17 @@ test("Guia, simulação e link de revisão", async ({ browser }) => {
   await expect(page.getByText(merchant, { exact: true })).toHaveCount(1);
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(root + "/?guia=apple-pay");
+  for (let i = 1; i <= 7; i++) {
+    await expect(page.getByText("Passo " + i + " de 7")).toBeVisible();
+    expect(
+      await page
+        .locator("dialog")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBeTruthy();
+    if (i !== 7) await tap(i === 1 ? "Ver instruções" : "Próximo passo");
+  }
+  await tap("Voltar ao início do guia");
+  await tap("Usar o guia anterior pelo Safari");
   for (let i = 1; i <= 9; i++) {
     await expect(page.getByText("Passo " + i + " de 9")).toBeVisible();
     expect(
@@ -200,6 +221,7 @@ test("Guia, simulação e link de revisão", async ({ browser }) => {
     ).toBeTruthy();
     if (i === 5) {
       await page.reload();
+      await tap("Usar o guia anterior pelo Safari");
       await expect(page.getByText("Passo 5 de 9")).toBeVisible();
       await page.screenshot({ path: ".local/guide-5.png", scale: "css" });
     }

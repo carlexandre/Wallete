@@ -18,7 +18,21 @@ O aplicativo aguarda a confirmação antes de iniciar a leitura dos dados financ
 
 ## Atalhos no iPhone
 
-Abra **Ajustes → Configurar Apple Pay** ou o [guia visual no iPhone](https://wallete.vercel.app/?guia=apple-pay). Volte ao Wallete após cada etapa. O guia lembra o passo neste navegador. **Testar sem salvar** simula o formulário e não valida a configuração do iOS. Em Ajustes, **Revisar compra manualmente** abre o formulário real.
+### Notificação no Wallete instalado
+
+Abra o Wallete pelo ícone na Tela de Início do iPhone. Entre na sua conta e toque em **Ajustes → Configurar Apple Pay → Ativar notificações**. Permita os avisos e envie a notificação de teste. O teste abre uma compra fictícia e não grava lançamentos. O [guia visual](https://wallete.vercel.app/?guia=apple-pay) também pode ser consultado no navegador. A inscrição deve ser feita no PWA instalado.
+
+1. Em **Atalhos → Automação**, escolha a automação de Transação do cartão. Se já usava o Safari, mantenha o primeiro bloco **Text** e remova as ações seguintes de codificação e abertura de URL.
+2. Em **Text**, use as variáveis de **Shortcut Input** para montar `Amount;Merchant`. Digite apenas o ponto e vírgula.
+3. Adicione **Get Contents of URL** para `https://wallete.vercel.app/api/push`. Selecione **POST → Request Body → JSON**.
+4. Adicione dois campos do tipo **Text**. Em `codigo`, cole o código pessoal gerado no passo 6 do guia. Em `compra`, selecione a variável que representa a saída da primeira ação **Text**. Salve em **Done**.
+5. Ao receber o aviso, toque para conferir os dados. Apenas a confirmação cria o lançamento. As revisões ficam no dispositivo por até 24 horas de uso, com limite de 50. Se o aviso sumir, confira a lista na página inicial.
+
+O código de envio vale por um ano. Não o compartilhe. Desativar notificações no guia ou sair da conta cancela a inscrição e exclui as revisões locais. Para reativar, gere outro código e substitua o campo `codigo` no Atalhos. A opção de mostrar detalhes pode expor valor e loja na tela bloqueada.
+
+### Alternativa pelo Safari
+
+No primeiro passo, toque em **Usar o guia anterior pelo Safari**. Escolha apenas uma das automações por cartão.
 
 1. No iPhone, abra **Atalhos → Automação → + → Transação** e selecione o cartão. Escolha executar imediatamente, se disponível.
 2. Adicione **Texto**. Insira a variável **Entrada do Atalho** duas vezes, com um ponto e vírgula entre elas. Na primeira escolha **Valor (Amount)** e na segunda **Comerciante (Merchant)**. Exemplo do resultado: `42,90;Mercado São Luiz`.
@@ -36,6 +50,8 @@ As novas gravações ficam em `artifacts/wallete-default/users/{uid}/versions/v2
 No modo offline o Firestore mantém cache e fila local por navegador. Limpar dados do site pode apagar operações ainda não enviadas. Aguarde o fim da sincronização antes de sair. A fila é para novos lançamentos. Edições, antecipações e quitações exigem rede. Uma recusa do servidor pode desfazer uma alteração local. Verifique o extrato após reconectar.
 
 ## Desenvolvimento
+
+O endpoint POST `api/push.js` precisa de um ambiente Node 22 com a variável sensível `WALLETE_WEB_PUSH` no servidor. Ela contém um objeto JSON com `publicKey` e `privateKey` geradas por `web-push.generateVAPIDKeys()` e `secret` com 32 bytes aleatórios em base64url. Nunca use prefixo VITE_ ou versione esses valores. Para emitir o código de envio, o servidor verifica o token de ID do Firebase e vincula o código à inscrição daquele aparelho. A função apenas encaminha o aviso e não escreve no Firestore. O desenvolvimento via Vite sozinho não serve essa função. A troca de chaves exige refazer a configuração dos aparelhos.
 
 Use Node 22 e npm. Execute `npm ci`, `npm run dev`, `npm test` e `npm run build`. Os ícones são gerados por `node scripts/icons.mjs`. O projeto usa Vite, React, TypeScript, Tailwind, Recharts e Firebase. A saída está em `dist`.
 

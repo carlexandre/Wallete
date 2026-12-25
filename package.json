@@ -12,25 +12,28 @@
   },
   "dependencies": {
     "firebase": "^12.0.0",
+    "idb": "^8.0.3",
+    "jose": "^6.3.1",
+    "lucide-react": "^0.539.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "lucide-react": "^0.539.0",
     "recharts": "^3.1.2",
-    "idb": "^8.0.3"
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5",
+    "@playwright/test": "^1.55.0",
+    "@tailwindcss/vite": "^4.1.12",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5.0.0",
+    "esbuild": "^0.28.2",
+    "prettier": "^3.6.2",
+    "sharp": "^0.34.3",
+    "tailwindcss": "^4.1.12",
     "typescript": "^5.9.2",
     "vite": "^7.1.2",
-    "@vitejs/plugin-react": "^5.0.0",
-    "@tailwindcss/vite": "^4.1.12",
-    "tailwindcss": "^4.1.12",
     "vite-plugin-pwa": "^1.0.3",
-    "vitest": "^3.2.4",
-    "@playwright/test": "^1.55.0",
-    "@firebase/rules-unit-testing": "^5",
-    "sharp": "^0.34.3",
-    "prettier": "^3.6.2"
+    "vitest": "^3.2.4"
   }
 }

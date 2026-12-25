@@ -5,13 +5,16 @@ import {
   lazy,
   Suspense,
   type FormEvent,
-  type InputHTMLAttributes,
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { MailCheck } from "lucide-react";
 import { AppleGuide } from "./AppleGuide";
+import { PushGuide } from "./PushGuide";
+import { Toggle } from "./Toggle";
+import { useInbox, disconnect, registered, type Review } from "./push";
+import { Bell } from "lucide-react";
 import { registerSW } from "virtual:pwa-register";
 import {
   ChartPie,
@@ -108,19 +111,6 @@ const error = (e: unknown) =>
   e instanceof Error && !e.message.includes("Firebase")
     ? e.message
     : "Não foi possível concluir. Confira a conexão e tente de novo.";
-function Toggle({
-  label,
-  ...props
-}: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <label className="switch-option">
-      <span>{label}</span>
-      <input {...props} type="checkbox" role="switch" />
-      <span className="switch-track" aria-hidden="true" />
-    </label>
-  );
-}
-
 function Logo() {
   const [k, set] = useState(0);
   return (
@@ -397,10 +387,11 @@ function Root() {
       wait(false);
     }
   }
-  if (guideLink)
+  if (guideLink && uid !== null)
     return (
       <Workspace
-        uid=""
+        key={uid || "guide"}
+        uid={uid}
         exit={() => location.replace("/")}
         toggle={toggle}
         update={false}
@@ -576,6 +567,8 @@ function Root() {
 }
 type Modal =
   | "appleGuide"
+  | "safariGuide"
+  | "inbox"
   | "appleTest"
   | "new"
   | "edit"
@@ -605,6 +598,11 @@ function Workspace({
 }) {
   const [state, setState] = useState<State | null>(() => (uid ? null : demo())),
     [fatal, fail] = useState("");
+  const inbox = useInbox(uid);
+  const [noticeId, setNoticeId] = useState("");
+  const pendingReviews = inbox.rows.filter(
+    (item) => !state?.data.transactions["push-" + item.id],
+  );
   const [online, net] = useState(navigator.onLine),
     [tab, go] = useState(0),
     [m, select] = useState(now()),
@@ -679,6 +677,19 @@ function Workspace({
       history.replaceState(null, "", "/");
     }
   }, [!!state]);
+  useEffect(() => {
+    if (
+      !state ||
+      busy ||
+      !inbox.requested ||
+      (modal && modal !== "appleGuide" && modal !== "inbox")
+    )
+      return;
+    const reviewItem = pendingReviews.find(
+      (item) => item.id === inbox.requested,
+    );
+    if (reviewItem) openReview(reviewItem);
+  }, [!!state, busy, modal, inbox.requested, inbox.rows]);
   if (fatal || !state)
     return (
       <div className="center stack">
@@ -742,20 +753,35 @@ function Workspace({
   function startApple(
     test = false,
     purchase = applePurchase(test ? "#42,90;Mercado São Luiz" : ""),
+    item?: Review,
   ) {
+    setNoticeId(item?.id || "");
     pick(undefined);
     selectMethod(false);
     manualCycle(false);
     tag(false);
     const defaults = appleDefaults(purchase.name, d);
+    const date = item
+      ? new Date(item.created).toLocaleDateString("sv-SE")
+      : today();
     set({
       ...blank(),
       ...purchase,
       ...defaults,
-      first: defaults.method === "credit" ? cycle(today(), card) : now(),
+      date,
+      first: defaults.method === "credit" ? cycle(date, card) : month(date),
       due: card.due,
     });
     open(test ? "appleTest" : "shortcut");
+  }
+  function openReview(item: Review) {
+    inbox.select(null);
+    if (location.search.includes("push=")) history.replaceState(null, "", "/");
+    startApple(
+      item.test,
+      applePurchase("#" + encodeURIComponent(item.text)),
+      item,
+    );
   }
   function details(r: Row) {
     pick({ ...r, amount: r.originalAmount ?? r.amount });
@@ -798,6 +824,7 @@ function Workspace({
         setState({ ...state!, data });
       }
       open(null);
+      if (modal === "shortcut" && noticeId) inbox.dismiss(noticeId);
       toast(uid ? text : "Demonstração · " + text);
     } catch (e) {
       msg(error(e));
@@ -1319,7 +1346,7 @@ function Workspace({
           </span>
           <span className="grow">
             <b>Configurar Apple Pay</b>
-            <small>Guia visual do Atalhos para iPhone</small>
+            <small>Notificações no PWA e guia do Atalhos</small>
           </span>
           <ChevronRight />
         </button>
@@ -1390,6 +1417,23 @@ function Workspace({
             {pending > 0 && pending + " pendente(s)"}
             {cached && !sorted.length && " · Mês sem dados locais"}
           </div>
+        )}
+        {pendingReviews.length > 0 && (
+          <button
+            className="banner"
+            onClick={() =>
+              pendingReviews.length === 1
+                ? openReview(pendingReviews[0])
+                : open("inbox")
+            }
+          >
+            <Bell />
+            Apple Pay ·{" "}
+            {pendingReviews.length === 1
+              ? "Revisar compra"
+              : pendingReviews.length + " compras para revisar"}
+            <ChevronRight />
+          </button>
         )}
         {update && (
           <button className="link" onClick={() => open("update")}>
@@ -1482,6 +1526,40 @@ function Workspace({
   );
   function renderForm(k: Modal): ReactNode {
     if (k === "appleGuide")
+      return (
+        <PushGuide
+          uid={uid}
+          card={card.name}
+          close={() => open(null)}
+          safari={() => open("safariGuide")}
+        />
+      );
+    if (k === "inbox")
+      return (
+        <>
+          <h2>Revisões do Apple Pay</h2>
+          <small>Somente as compras confirmadas entram no seu orçamento.</small>
+          {pendingReviews.map((item) => (
+            <button
+              className="line"
+              key={item.id}
+              onClick={() => openReview(item)}
+            >
+              <Wallet />
+              <span className="grow">
+                {item.test
+                  ? "Teste"
+                  : hidden
+                    ? "Compra"
+                    : item.text.replace(";", " · ")}
+                <small>{new Date(item.created).toLocaleString("pt-BR")}</small>
+              </span>
+              <ChevronRight />
+            </button>
+          ))}
+        </>
+      );
+    if (k === "safariGuide")
       return (
         <AppleGuide
           card={card.name}
@@ -1876,7 +1954,7 @@ function Workspace({
             {pending
               ? "Aguarde o envio de todas as compras."
               : k === "signout"
-                ? "A cópia offline será removida. Feche as outras abas antes de sair."
+                ? "A cópia offline, os avisos e as revisões pendentes serão removidos. Ao voltar, vincule o Atalhos de novo."
                 : "O Wallete será recarregado."}
           </p>
           <button
@@ -1889,6 +1967,7 @@ function Workspace({
                 setTimeout(() => location.reload(), 800);
               } else if (uid) {
                 try {
+                  if (registered(uid)) await disconnect();
                   await logout();
                 } catch {
                   msg("Feche as outras abas e tente novamente.");
@@ -2110,7 +2189,8 @@ function Workspace({
         noValidate={k === "appleTest"}
         onSubmit={form((f) => {
           if (k === "appleTest") {
-            open("appleGuide");
+            if (noticeId) inbox.dismiss(noticeId);
+            open(noticeId ? "appleGuide" : "safariGuide");
             return;
           }
           const amount = cents(String(f.get("amount"))),
@@ -2147,7 +2227,12 @@ function Workspace({
               [
                 {
                   kind: "transactions",
-                  id: k === "edit" ? row!.source : crypto.randomUUID(),
+                  id:
+                    k === "edit"
+                      ? row!.source
+                      : k === "shortcut" && noticeId
+                        ? "push-" + noticeId
+                        : crypto.randomUUID(),
                   value,
                 },
               ],
@@ -2349,7 +2434,14 @@ function Workspace({
                 : "Salvar lançamento",
         )}
         {k === "shortcut" && (
-          <button type="button" onClick={() => open(null)}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (noticeId) inbox.dismiss(noticeId);
+              open(null);
+            }}
+          >
             Ignorar compra
           </button>
         )}

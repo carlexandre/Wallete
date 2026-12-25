@@ -1051,6 +1051,11 @@ input::placeholder {
 .apple-guide {
   overflow-wrap: anywhere;
 }
+.guide-example .tokens span {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
 .guide-meter,
 .guide-nav {
   display: flex;
