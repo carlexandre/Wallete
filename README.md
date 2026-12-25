@@ -1,10 +1,12 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Logo Wallete" width="100">
+  <img src="public/leque.svg" alt="Logo Wallete" width="100">
 </p>
 
-# [Wallete](https://carlexandre.github.io/Wallete/)
+# [Wallete 2.0](https://wallete.vercel.app/)
 
-Wallete é um gestor financeiro pessoal **simples, moderno e mobile-first**, criado para facilitar o controle de gastos e rendimentos do dia a dia. O projeto foi desenvolvido como uma **Single-File Application (SFA)**, eliminando processos complexos de instalação e permitindo uso rápido e direto.
+Wallete é um aplicativo de finanças pessoais organizado por mês. Acompanhe entradas, compromissos, cartões e orçamentos no celular, tablet ou computador. Instale o PWA pelo navegador ou escolha **Explorar com dados fictícios** para testar sem criar conta.
+
+[Guia de uso e desenvolvimento](WALLETE-2.md) · [Configurar Apple Pay](WALLETE-2.md#atalhos-no-iphone)
 
 ---
 
@@ -23,12 +25,15 @@ Wallete é um gestor financeiro pessoal **simples, moderno e mobile-first**, cri
 - Detalhe cada categoria com **sub-itens** (ex: Aluguel, Luz, Internet).
 
 ### Dashboard Visual
-- Barra de progresso que compara **Renda vs. Gastos** em tempo real.
-- Visão clara e rápida da sua saúde financeira.
+- Compare consumo e compromissos mensais, acompanhe categorias e defina limites.
+- Organize a fatura por fechamento e vencimento, com pagamentos parciais e antecipações.
 
 ### Sincronização na Nuvem
-- Todos os dados são salvos no **Google Firebase**.
-- Acesse suas informações de qualquer dispositivo, com segurança.
+- Novas contas usam e-mail confirmado. Contas anteriores continuam com o login original.
+- No aparelho pessoal, habilite o modo offline para consultar dados em cache e sincronizar novos lançamentos ao reconectar.
+
+### Apple Pay
+- Configure a automação no iPhone em **Ajustes → Configurar Apple Pay**. Revise valor, loja e categoria antes de confirmar.
 
 ### Modo Escuro
 - Interface moderna com **Dark Mode** e estilo **Glassmorphism**.
@@ -38,16 +43,14 @@ Wallete é um gestor financeiro pessoal **simples, moderno e mobile-first**, cri
 
 ## Tecnologias Utilizadas
 
-- **Frontend:** React.js (via CDN) + Babel
+- **Frontend:** React, TypeScript, Vite e Recharts
 - **Estilização:** Tailwind CSS
 - **Backend / Database:** Firebase Firestore & Firebase Authentication
 - **Ícones:** Lucide Icons
 
 ---
 
-## Foco do Projeto
+## Desenvolvimento local
 
-- Experiência otimizada para **dispositivos móveis**.
-- Simplicidade, performance e usabilidade.
-- Ideal para quem quer controlar finanças sem burocracia.
+Com Node.js 22 e npm, execute `npm ci` e `npm run dev`. Use a demonstração para trabalhar com dados fictícios. Para validar, execute `npm test`, `npm run build` e `npm run e2e` com Chrome e Playwright WebKit instalados. O build de produção fica em `dist/`.
 

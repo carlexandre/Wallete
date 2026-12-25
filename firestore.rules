@@ -1,0 +1,146 @@
+rules_version = '2';
+// Prototype. All documents belong to the UID in the path. No public data.
+// V1: profile/info holds name, username and creation time. months/YYYY-MM
+// stores incomes and/or expenses. recurring and recurring_incomes store
+// the monthly value, frequency, start, exceptions and nested subitems.
+// Legacy lists remain opaque to rules. V2 reads these records as input only.
+// V2: rev (positive integer), op (operation ID), optional deleted (bool).
+// Ownership is always in the path, never a field supplied by the client.
+// transactions: name, amount (cents), cat, date, method, count, fixed,
+// first month, due day. Optional stop month, group and estimated flag.
+// overrides: partial transaction and optional base month. cards: name,
+// close and due days, limit in cents, optional dueNext (true for the next
+// month, false for the same month, absent on legacy cards), and optional
+// keepClosingMonth (boolean).
+// budgets: amount. categories: name.
+// payments: append-only history of {date, amount}. Payment balances
+// across multiple records are reconciled by the app, not by these rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+    function uidUnchanged() {
+      return !('uid' in request.resource.data);
+    }
+    function uidNotModified() {
+      return uidUnchanged() && !('uid' in resource.data);
+    }
+    function text(value, limit) {
+      return value is string && value.size() > 0 && value.size() <= limit;
+    }
+    function month(value) {
+      return value is string && value.matches('[0-9]{4}-(0[1-9]|1[0-2])');
+    }
+    function boundedList(value) {
+      return value is list && value.size() <= 10000;
+    }
+    function isValidProfile(d) {
+      return d.keys().hasOnly(['name', 'username', 'createdAt'])
+        && text(d.name, 256) && text(d.username, 256) && d.createdAt == request.time;
+    }
+    function isValidMonth(d) {
+      return d.keys().hasOnly(['expenses', 'incomes', 'updatedAt'])
+        && d.keys().hasAny(['expenses', 'incomes'])
+        && boundedList(d.get('expenses', [])) && boundedList(d.get('incomes', []))
+        && d.updatedAt == request.time;
+    }
+    function isValidSeries(d) {
+      return d.keys().hasOnly(['name','value','category','subItems','frequency',
+          'installmentsCount','startMonth','createdAt','exceptions','stoppedAt','installmentInfo'])
+        && text(d.name, 1024) && text(d.category, 100)
+        && d.value is number && d.value >= 0 && d.value < 90000000000000
+        && month(d.startMonth) && month(d.get('stoppedAt', d.startMonth))
+        && boundedList(d.subItems) && boundedList(d.get('exceptions', []))
+        && d.get('installmentInfo','') is string && d.get('installmentInfo','').size() < 100
+        && d.createdAt is timestamp && d.createdAt <= request.time
+        && ((d.frequency == 'fixed' && d.installmentsCount == 0) ||
+          (d.frequency == 'installments' && d.installmentsCount is int
+            && d.installmentsCount > 0 && d.installmentsCount <= 1200));
+    }
+    match /artifacts/wallete-default/users/{uid} {
+      match /profile/{id} {
+        allow read: if isOwner(uid);
+        allow create: if id == 'info' && isOwner(uid) && isValidProfile(request.resource.data);
+      }
+      match /months/{id} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid) && month(id) && isValidMonth(request.resource.data);
+      }
+      match /{kind}/{id} {
+        function isLegacyOwner() {
+          return kind in ['recurring', 'recurring_incomes'] && isOwner(uid);
+        }
+        allow read, delete: if isLegacyOwner();
+        allow create: if isLegacyOwner() && isValidSeries(request.resource.data);
+        allow update: if isLegacyOwner() && isValidSeries(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt;
+      }
+      match /versions/v2/{kind}/{id} {
+        function isV2Owner() {
+          return isOwner(uid) && kind in ['transactions','payments','budgets',
+            'cards','overrides','categories'];
+        }
+        function cents(n) {
+          return n is int && n >= 0 && n <= 9007199254740991;
+        }
+        function day(n) {
+          return n is int && n >= 1 && n <= 31;
+        }
+        function civilDate(s) {
+          return s is string &&
+            s.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])');
+        }
+        function isValidEntry(d) {
+          let required = ['name','amount','cat','date','method','count','fixed','first','due'];
+          let optional = ['rev','op','deleted','stop','group','estimated','base'];
+          return d.keys().hasOnly(required.concat(optional))
+            && (kind == 'overrides' || (d.keys().hasAll(required) && !('base' in d)))
+            && text(d.get('name','_'), 1024) && text(d.get('cat','_'), 256)
+            && cents(d.get('amount', 0)) && day(d.get('due', 1))
+            && d.get('count',1) is int && d.get('count',1) > 0 && d.get('count',1) <= 1200
+            && d.get('method','legacy') in ['credit','debit','pix','income','bill','legacy']
+            && d.get('estimated',false) is bool && d.get('fixed',false) is bool
+            && d.get('group','') is string && d.get('group','').size() <= 1024
+            && (!('base' in d) || month(d.base)) && (!('first' in d) || month(d.first))
+            && (!('stop' in d) || month(d.stop))
+            && (!('date' in d) || civilDate(d.date) || (kind == 'overrides' && month(d.date)));
+        }
+        function isValidPayment(history) {
+          let last = history[history.size() - 1];
+          let previous = resource == null ? [] : resource.data.history;
+          return history is list && history.size() <= 10000
+            && history == previous.concat([last])
+            && last is map && last.keys().hasOnly(['amount','date'])
+            && cents(last.amount) && last.amount > 0 && civilDate(last.date);
+        }
+        function isValidPayload(d) {
+          let common = ['rev','op','deleted'];
+          return (kind != 'payments' && d.get('deleted',false) && d.keys().hasOnly(common))
+            || (kind in ['transactions','overrides'] && isValidEntry(d))
+            || (kind == 'payments' && !d.get('deleted',false) && d.keys().hasOnly(common.concat(['history']))
+              && isValidPayment(d.history))
+            || (kind == 'budgets' && d.keys().hasOnly(common.concat(['amount'])) && cents(d.amount))
+            || (kind == 'cards' && d.keys().hasOnly(common.concat(['name','due','close','limit','dueNext','keepClosingMonth']))
+              && d.get('dueNext', false) is bool
+              && d.get('keepClosingMonth', false) is bool
+              && text(d.name,256) && day(d.due) && day(d.close) && cents(d.limit))
+            || (kind == 'categories' && d.keys().hasOnly(common.concat(['name'])) && text(d.name,256));
+        }
+        function isValidRecord(d) {
+          return d.rev is int && d.rev >= 1 && d.rev <= 9007199254740991
+            && text(d.op, 256) && d.get('deleted', false) is bool && isValidPayload(d);
+        }
+        allow read: if isV2Owner();
+        allow create: if isV2Owner() && uidUnchanged() && isValidRecord(request.resource.data)
+          && request.resource.data.rev == 1;
+        allow update: if isV2Owner() && uidNotModified() && isValidRecord(request.resource.data)
+          && request.resource.data.rev == resource.data.rev + 1
+          && request.resource.data.op != resource.data.op;
+      }
+    }
+  }
+}

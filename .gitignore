@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.vercel/
+.env*
+*.log
+.local/
+coverage/
+test-results/
+playwright-report/
+*.backup
+.firebase/
