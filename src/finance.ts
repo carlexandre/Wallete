@@ -77,6 +77,7 @@ export const diff = (m: string, start: string) =>
 export const split = (sum: number, n: number, i: number) =>
   Math.floor(sum / n) + (i < sum % n ? 1 : 0);
 export type Card = {
+  accountId?: string;
   name: string;
   close: number;
   due: number;
@@ -118,6 +119,8 @@ export const methods = {
 } as const;
 export type Method = keyof typeof methods;
 export type Entry = {
+  cardId?: string;
+  accountId?: string;
   name: string;
   amount: number;
   cat: string;
@@ -167,7 +170,30 @@ export type Row = Entry & {
 };
 export type Pay = { date: string; amount: number };
 export type Revision = { rev: number; op: string; deleted?: boolean };
+export type Imported = {
+  batch: string;
+  origin: string;
+  name: string;
+  date: string;
+  amount: number;
+  status:
+    | "pending"
+    | "new"
+    | "linked"
+    | "ignored"
+    | "payment"
+    | "conflict"
+    | "reverted";
+  target: string;
+  reason: string;
+  method: "credit" | "income" | "debit" | "pix";
+  cat: string;
+  first: string;
+  conflict?: string;
+};
 export type Tables = {
+  accounts: { name: string };
+  imports: Imported;
   transactions: Entry;
   payments: { history: Pay[] };
   cards: Card;
@@ -178,6 +204,8 @@ export type Tables = {
 export type Kind = keyof Tables;
 export type Data = { [K in Kind]: Record<string, Tables[K] & Revision> };
 export const fresh = (): Data => ({
+  accounts: {},
+  imports: {},
   transactions: {},
   payments: {},
   cards: {},
@@ -293,8 +321,14 @@ export function suggest(name: string, d: Data) {
     if (re.test(name)) return c;
   return "unknown";
 }
+export function cardFor(d: Data, id = "main") {
+  return d.cards[id] || defaultCard;
+}
+export function closingMonth(m: string, card: Card) {
+  return card.keepClosingMonth ? m : move(m, -Number(dueNext(card)));
+}
 export function ledger(book: Book, d: Data, m: string) {
-  const card = d.cards.main || defaultCard;
+  const card = cardFor(d);
   const closingForPayment = card.keepClosingMonth
     ? m
     : move(m, -Number(dueNext(card)));
@@ -304,6 +338,8 @@ export function ledger(book: Book, d: Data, m: string) {
     commit: Row[] = [],
     income: Row[] = [];
   const add = (r: Row, consume: boolean) => {
+    const card = cardFor(d, r.cardId);
+    const closingForPayment = closingMonth(m, card);
     const payments = d.payments[r.id]?.history || [];
     r.paid = total(payments);
     if (r.method === "income") {
@@ -342,13 +378,17 @@ export function ledger(book: Book, d: Data, m: string) {
       });
   };
   // Ajustes antigos podem deslocar o consumo ou o vencimento sem regravar o original.
-  const bases = new Set([m, closingForPayment]);
+  const bases = new Set([
+    m,
+    closingForPayment,
+    ...Object.values(d.cards).map((c) => closingMonth(m, c)),
+  ]);
   for (const x of Object.values(d.overrides))
     if (
       x.base &&
       (month(x.date || "") === m ||
         x.first === m ||
-        x.first === closingForPayment)
+        (x.first && bases.has(x.first)))
     )
       bases.add(x.base);
   for (const [id, p] of Object.entries(d.payments))
@@ -374,6 +414,8 @@ export function ledger(book: Book, d: Data, m: string) {
     if (x.deleted) continue;
     const offsets = new Set<number>([diff(m, x.first), 0]);
     if (x.fixed) {
+      for (const c of Object.values(d.cards))
+        offsets.add(diff(closingMonth(m, c), x.first));
       offsets.add(diff(closingForPayment, x.first));
       offsets.add(diff(m, month(x.date)));
       for (const [id, p] of Object.entries(d.payments))

@@ -1,3 +1,8 @@
+import { rehearseBackup } from "./recovery";
+import { Imports } from "./ImportPanel";
+import { applyLocal, openItem } from "./decisions";
+import { useQueue } from "./useQueue";
+import { cardFor, closingMonth } from "./finance";
 import {
   useState,
   useEffect,
@@ -581,6 +586,9 @@ type Modal =
   | "shortcut"
   | "signout"
   | "archive"
+  | "accounts"
+  | "import"
+  | "central"
   | "override"
   | "month"
   | "group"
@@ -656,7 +664,16 @@ function Workspace({
   useEffect(() => {
     if (guideLink && !modal) location.replace("/");
   }, [modal]);
-  const card = state?.data.cards.main || defaultCard;
+  const [activeCard, selectCard] = useState("main"),
+    [adding, addCard] = useState(false);
+  const queue = useQueue(uid, online);
+  const [verification, verify] = useState("");
+  const card =
+    adding && modal === "card"
+      ? defaultCard
+      : state
+        ? cardFor(state.data, activeCard)
+        : defaultCard;
   function blank(): Entry {
     return {
       name: "",
@@ -698,16 +715,33 @@ function Workspace({
         <button onClick={() => location.reload()}>Recarregar</button>
       </div>
     );
-  const { book, data: d, pending, cached } = state;
+  const { book, data: synced, pending: networkPending, cached } = state;
+  const d = queue.project(synced);
+  const pending = (networkPending || 0) + queue.queued.size;
+  const reviewCount = Object.entries(d.imports).filter(
+    ([id, v]) => openItem(v) && !queue.queued.has(id),
+  ).length;
+  const cards = [...new Set(["main", ...Object.keys(d.cards)])];
+  const accounts = [...new Set(["main", ...Object.keys(d.accounts)])];
+  const accountOptions = accounts.map((id) => (
+    <option key={id} value={id}>
+      {d.accounts[id]?.name || "Conta principal"}
+    </option>
+  ));
+  const cardOptions = cards.map((id) => (
+    <option key={id} value={id}>
+      {cardFor(d, id).name}
+    </option>
+  ));
   const {
     income,
     due,
     commit,
     consumption: buys,
     payable,
-    closingForPayment,
   } = ledger(book, d, m);
-  const bill = due.filter((x) => x.method === "credit"),
+  const allBills = due.filter((x) => x.method === "credit");
+  const bill = allBills.filter((x) => (x.cardId || "main") === activeCard),
     remaining = (r: Row) => r.amount - r.paid;
   const paid = commit.reduce((n, x) => n + x.paid, 0),
     expenses = total(commit),
@@ -716,8 +750,7 @@ function Workspace({
     billTotal = total(bill),
     billDue = bill.reduce((n, r) => n + remaining(r), 0);
   const { dueDate, closeDate } = invoiceDates(m, card);
-  const paymentBalance = payable.reduce((sum, r) => sum + remaining(r), 0);
-  const paymentDate = invoiceDates(closingForPayment, card).dueDate;
+
   const budget = d.budgets[m + "_all"]?.amount || 0;
   const value = (x: number) => (hidden ? "••••" : money(x));
   const sorted = [...buys, ...income].sort((a, b) =>
@@ -738,7 +771,9 @@ function Workspace({
       !d.overrides[r.id]?.deleted,
   );
   const amountDue = (r: Row) =>
-    r.method === "credit" ? invoiceDates(r.first, card).dueDate : r.date;
+    r.method === "credit"
+      ? invoiceDates(r.first, cardFor(d, r.cardId)).dueDate
+      : r.date;
   const items = due
     .filter((r) => !["credit", "pix", "debit"].includes(r.method))
     .sort((a, b) => amountDue(a).localeCompare(amountDue(b)));
@@ -784,6 +819,11 @@ function Workspace({
     );
   }
   function details(r: Row) {
+    if (r.source.startsWith("imp-") && queue.queued.has(r.source.slice(4))) {
+      toast("Aguardando sincronização");
+      return;
+    }
+    if (r.method === "credit") selectCard(r.cardId || "main");
     pick({ ...r, amount: r.originalAmount ?? r.amount });
     open("detail");
   }
@@ -859,7 +899,7 @@ function Workspace({
         onClick={() => nav(i)}
       >
         <Icon />
-        {tabs[i]}
+        {i === 1 && cards.length > 1 ? "Faturas" : tabs[i]}
       </button>
     );
   }
@@ -903,7 +943,13 @@ function Workspace({
             {r.part ? " · " + r.part : ""}
           </b>
           <small>
-            {r.group || methods[r.method]} · {note}
+            {r.method === "credit" && cards.length > 1
+              ? cardFor(d, r.cardId).name
+              : r.group || methods[r.method]}
+            {r.method !== "credit" && d.accounts[r.accountId || "main"]
+              ? " · " + d.accounts[r.accountId || "main"].name
+              : ""}{" "}
+            · {note}
           </small>
         </span>
         <strong className={r.method === "income" ? "green" : ""}>
@@ -999,37 +1045,46 @@ function Workspace({
       </div>
     </section>
   );
-  const billing = (
-    <button
-      className="line"
-      onClick={() => {
-        if (payable.length) changeMonth(closingForPayment);
-        nav(1);
-      }}
-    >
-      <span className="tile purple">
-        <CreditCard />
-      </span>
-      <span className="grow">
-        <b>Fatura</b>
-        <small>
-          {payable.length
-            ? title(closingForPayment) +
-              " · " +
-              (!paymentBalance
-                ? "Paga"
-                : d.cards.main
-                  ? "Vence " + pretty(paymentDate)
-                  : "Configurar vencimento")
-            : !d.cards.main
-              ? "Configurar fatura"
-              : "Sem fatura neste mês"}
-        </small>
-      </span>
-      <strong>{value(paymentBalance)}</strong>
-      <ChevronRight size={16} />
-    </button>
-  );
+  const billing = cards.map((id) => {
+    const current = cardFor(d, id),
+      closingForPayment = closingMonth(m, current);
+    const rows = payable.filter((r) => (r.cardId || "main") === id);
+    const paymentBalance = rows.reduce((sum, r) => sum + remaining(r), 0);
+    const paymentDate = invoiceDates(closingForPayment, current).dueDate;
+    return (
+      <button
+        key={id}
+        className="line"
+        onClick={() => {
+          selectCard(id);
+          if (rows.length) changeMonth(closingForPayment);
+          nav(1);
+        }}
+      >
+        <span className="tile purple">
+          <CreditCard />
+        </span>
+        <span className="grow">
+          <b>Fatura{cards.length > 1 ? " · " + current.name : ""}</b>
+          <small>
+            {rows.length
+              ? title(closingForPayment) +
+                " · " +
+                (!paymentBalance
+                  ? "Paga"
+                  : d.cards[id]
+                    ? "Vence " + pretty(paymentDate)
+                    : "Configurar vencimento")
+              : !d.cards[id]
+                ? "Configurar fatura"
+                : "Sem fatura neste mês"}
+          </small>
+        </span>
+        <strong>{value(paymentBalance)}</strong>
+        <ChevronRight size={16} />
+      </button>
+    );
+  });
   const budgetPanel = (
     <section className="panel">
       {header(
@@ -1064,6 +1119,22 @@ function Workspace({
     <>
       <div className="stack">
         {hero}
+        {(reviewCount > 0 || queue.message) && (
+          <section className="panel stack" aria-live="polite">
+            {queue.message && (
+              <button className="link" onClick={queue.retry}>
+                {queue.message} · {queue.queued.size}
+              </button>
+            )}
+            {!!reviewCount && (
+              <button className="line" onClick={() => open("central")}>
+                <AlertCircle />
+                <b className="grow">Central de pendências · {reviewCount}</b>
+                <ChevronRight />
+              </button>
+            )}
+          </section>
+        )}
         <section className="panel">
           {header(
             "Pagamentos",
@@ -1103,9 +1174,64 @@ function Workspace({
   const invoice = (
     <>
       <div className="stack">
+        <section className="panel stack">
+          {header(
+            cards.length > 1 ? "Faturas" : "Cartão",
+            <button
+              className="link"
+              onClick={() => {
+                addCard(!!d.cards.main);
+                open("card");
+              }}
+            >
+              {d.cards.main ? "+ Adicionar cartão" : "Configurar"}
+            </button>,
+          )}
+          {cards.length > 1 ? (
+            <>
+              <div className="metrics">
+                <div>
+                  <small>Total do mês</small>
+                  <b>{value(total(allBills))}</b>
+                </div>
+                <div>
+                  <small>Em aberto</small>
+                  <b>{value(allBills.reduce((n, r) => n + remaining(r), 0))}</b>
+                </div>
+              </div>
+              {cards.map((id) => {
+                const c = cardFor(d, id),
+                  rows = allBills.filter((r) => (r.cardId || "main") === id);
+                return (
+                  <button
+                    key={id}
+                    className="line bank-choice"
+                    aria-pressed={id === activeCard}
+                    onClick={() => selectCard(id)}
+                  >
+                    <CreditCard />
+                    <span className="grow">
+                      <b>{c.name}</b>
+                      <small>
+                        {d.accounts[c.accountId || "main"]?.name} · Vence{" "}
+                        {pretty(invoiceDates(m, c).dueDate)}
+                      </small>
+                    </span>
+                    <b>{value(total(rows))}</b>
+                  </button>
+                );
+              })}
+            </>
+          ) : (
+            <b>{card.name}</b>
+          )}
+          <button className="link" onClick={() => open("import")}>
+            Importar fatura
+          </button>
+        </section>
         <section className="hero violet">
           <span>
-            Fatura ·{" "}
+            {cards.length > 1 ? card.name : "Fatura"} ·{" "}
             {!billTotal
               ? "Sem compras"
               : !billDue
@@ -1136,7 +1262,13 @@ function Workspace({
         <section className="panel stack">
           {header(
             "Saldo da fatura",
-            <button className="link" onClick={() => open("card")}>
+            <button
+              className="link"
+              onClick={() => {
+                addCard(false);
+                open("card");
+              }}
+            >
               {d.cards.main ? "Editar cartão" : "Configurar cartão"}
             </button>,
           )}
@@ -1180,7 +1312,11 @@ function Workspace({
                 <b>
                   {value(
                     ledger(book, d, next)
-                      .due.filter((r) => r.method === "credit")
+                      .due.filter(
+                        (r) =>
+                          r.method === "credit" &&
+                          (r.cardId || "main") === activeCard,
+                      )
                       .reduce((a, r) => a + remaining(r), 0),
                   )}
                 </b>
@@ -1293,6 +1429,14 @@ function Workspace({
           Categorizar histórico
         </button>,
       )}
+      <div className="two">
+        <button className="link" onClick={() => open("import")}>
+          Importar extrato
+        </button>
+        <button className="link" onClick={() => open("central")}>
+          Pendências · {reviewCount}
+        </button>
+      </div>
       <div className="search">
         <Search />
         <input
@@ -1331,11 +1475,31 @@ function Workspace({
   const settings = (
     <section className="panel stack wide">
       {header(state.name || "Minha carteira")}
-      <button className="line" onClick={() => open("card")}>
+      <button className="line" onClick={() => open("accounts")}>
+        <Landmark />
+        Bancos e contas
+      </button>
+      <button className="line" onClick={() => open("central")}>
+        <Layers />
+        Central de pendências · {reviewCount}
+      </button>
+      <button
+        className="line"
+        onClick={() => {
+          addCard(false);
+          open("card");
+        }}
+      >
         <CreditCard />
         Configurar cartão e vencimento
       </button>
-      <button className="line" onClick={() => open("archive")}>
+      <button
+        className="line"
+        onClick={() => {
+          verify("");
+          open("archive");
+        }}
+      >
         <Download />
         Histórico e backup
       </button>
@@ -1381,7 +1545,9 @@ function Workspace({
           <div className="mobile">
             <Logo key={tab} />
           </div>
-          <h2 className="desktop">{tabs[tab]}</h2>
+          <h2 className="desktop">
+            {tab === 1 && cards.length > 1 ? "Faturas" : tabs[tab]}
+          </h2>
           <div className="controls">
             <button
               className="circle"
@@ -1417,6 +1583,11 @@ function Workspace({
             {pending > 0 && pending + " pendente(s)"}
             {cached && !sorted.length && " · Mês sem dados locais"}
           </div>
+        )}
+        {queue.message && tab !== 0 && (
+          <button className="banner" onClick={queue.retry}>
+            {queue.message}
+          </button>
         )}
         {pendingReviews.length > 0 && (
           <button
@@ -1463,6 +1634,8 @@ function Workspace({
         !sorted.length &&
         !commit.length &&
         !bill.length &&
+        !reviewCount &&
+        !queue.message &&
         tab !== 4 ? (
           <div className="panel">
             <p>
@@ -1525,6 +1698,92 @@ function Workspace({
     </div>
   );
   function renderForm(k: Modal): ReactNode {
+    if (k === "import" || k === "central")
+      return (
+        <Imports
+          data={d}
+          book={book}
+          cardId={activeCard}
+          accountMode={tab === 3}
+          queued={queue.queued}
+          money={value}
+          central={k === "central"}
+          commit={async (items) => {
+            if (uid) await queue.enqueue(items);
+            else {
+              const data = structuredClone(d);
+              for (const item of items)
+                applyLocal(data, item, crypto.randomUUID());
+              setState({ ...state!, data });
+            }
+            open(null);
+            toast(
+              uid
+                ? online
+                  ? "Decisões enviadas para sincronização"
+                  : "Salvo neste aparelho · Aguardando sincronização"
+                : "Demonstração · Decisões salvas",
+            );
+          }}
+        />
+      );
+    if (k === "accounts")
+      return (
+        <div className="stack">
+          <h2>Bancos e contas</h2>
+          {accounts.map((id) => (
+            <form
+              key={id}
+              className="stack"
+              onSubmit={form((f) =>
+                save([
+                  {
+                    kind: "accounts",
+                    id,
+                    value: { name: String(f.get("name")).trim() },
+                  },
+                ]),
+              )}
+            >
+              <label>
+                Banco ou conta
+                <input
+                  name="name"
+                  required
+                  maxLength={100}
+                  pattern=".*\S.*"
+                  defaultValue={d.accounts[id]?.name || "Conta principal"}
+                />
+              </label>
+              <button className="link">Salvar nome</button>
+            </form>
+          ))}
+          <form
+            className="stack"
+            onSubmit={form((f) =>
+              save([
+                {
+                  kind: "accounts",
+                  id: crypto.randomUUID(),
+                  value: { name: String(f.get("name")).trim() },
+                },
+              ]),
+            )}
+          >
+            <label>
+              Nova conta
+              <input
+                required
+                maxLength={100}
+                pattern=".*\S.*"
+                name="name"
+                placeholder="Banco e apelido da conta"
+              />
+            </label>
+            <button className="primary">Adicionar conta</button>
+          </form>
+        </div>
+      );
     if (k === "appleGuide")
       return (
         <PushGuide
@@ -1638,8 +1897,9 @@ function Workspace({
             save([
               {
                 kind: "cards",
-                id: "main",
+                id: adding ? crypto.randomUUID() : "" + activeCard,
                 value: {
+                  accountId: String(f.get("account")),
                   name: String(f.get("name")).trim() || defaultCard.name,
                   limit: cents(String(f.get("limit") || 0)),
                   close: Number(f.get("close")),
@@ -1651,7 +1911,13 @@ function Workspace({
             ]);
           })}
         >
-          <h2>Meu cartão</h2>
+          <h2>{adding ? "Novo cartão" : "Meu cartão"}</h2>
+          <label>
+            Banco ou conta
+            <select name="account" defaultValue={card.accountId || "main"}>
+              {accountOptions}
+            </select>
+          </label>
           <label>
             Nome do cartão (opcional)
             <input
@@ -1877,6 +2143,39 @@ function Workspace({
       return (
         <>
           <h2>Histórico e backup</h2>
+          <label>
+            Conferir cópia JSON
+            <input
+              type="file"
+              accept=".json"
+              disabled={!!pending || cached}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                verify("");
+                if (!file) return;
+                try {
+                  if (file.size > 16000000) throw Error();
+                  const check = rehearseBackup(await file.text(), book, d, m);
+                  verify(
+                    check.exact && check.legacyOk
+                      ? "Cópia conferida · " +
+                          check.months +
+                          " meses verificados."
+                      : "Há diferenças nos registros ou no histórico. Meses com totais ou lançamentos diferentes: " +
+                          (check.differences.join(", ") || "nenhum"),
+                  );
+                } catch {
+                  verify(
+                    "Não foi possível conferir a cópia. Confira o formato e o tamanho (até 16 MB).",
+                  );
+                }
+              }}
+            />
+          </label>
+          <small>
+            Simulação de recuperação local. Nenhum registro será substituído.
+          </small>
+          {verification && <p role="status">{verification}</p>}
           <p>
             {cached
               ? "Dados locais. Conecte-se para conferir o histórico completo."
@@ -1927,6 +2226,7 @@ function Workspace({
                   [
                     JSON.stringify({
                       schema: 2,
+                      version: "2.1",
                       created: today(),
                       book,
                       data: d,
@@ -2212,6 +2512,13 @@ function Workspace({
               : month(date);
           const value: Entry = {
             ...edit,
+            ...(credit
+              ? { cardId: activeCard }
+              : {
+                  accountId: String(
+                    f.get("account") || edit.accountId || "main",
+                  ),
+                }),
             name,
             amount,
             first,
@@ -2298,6 +2605,36 @@ function Workspace({
               </button>
             ))}
         </div>
+        {credit && cards.length > 1 && (
+          <label>
+            Cartão
+            <select
+              value={activeCard}
+              onChange={(e) => {
+                const id = e.target.value,
+                  c = cardFor(d, id);
+                selectCard(id);
+                manualCycle(false);
+                set({
+                  ...edit,
+                  cardId: id,
+                  due: c.due,
+                  first: cycle(edit.date, c),
+                });
+              }}
+            >
+              {cardOptions}
+            </select>
+          </label>
+        )}
+        {!credit && (accounts.length > 1 || d.accounts.main) && (
+          <label>
+            Banco ou conta
+            <select name="account" defaultValue={edit.accountId || "main"}>
+              {accountOptions}
+            </select>
+          </label>
+        )}
         {field(
           "amount",
           edit.fixed ? "Valor por mês (R$)" : "Valor total (R$)",

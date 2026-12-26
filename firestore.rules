@@ -12,7 +12,14 @@ rules_version = '2';
 // close and due days, limit in cents, optional dueNext (true for the next
 // month, false for the same month, absent on legacy cards), and optional
 // keepClosingMonth (boolean).
-// budgets: amount. categories: name.
+// budgets: amount. categories and accounts: name (1..256 characters).
+// Cards can reference an accountId. Transactions and overrides can have
+// cardId and accountId. IDs are scoped to this user (1..100 letters, digits,
+// _ or -). Legacy records without references remain valid.
+// imports: batch UUID, immutable origin (card:<id> or account:<id>), name (1..1024),
+// date (YYYY-MM-DD), amount (positive cents), status, method, cat (1..256),
+// first (YYYY-MM), target (0..512), reason (0..256), optional conflict (0..512).
+// No raw files, credentials or absolute document paths are needed.
 // payments: append-only history of {date, amount}. Payment balances
 // across multiple records are reconciled by the app, not by these rules.
 service cloud.firestore {
@@ -82,7 +89,7 @@ service cloud.firestore {
       match /versions/v2/{kind}/{id} {
         function isV2Owner() {
           return isOwner(uid) && kind in ['transactions','payments','budgets',
-            'cards','overrides','categories'];
+            'cards','overrides','categories','accounts','imports'];
         }
         function cents(n) {
           return n is int && n >= 0 && n <= 9007199254740991;
@@ -94,10 +101,39 @@ service cloud.firestore {
           return s is string &&
             s.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])');
         }
+        function localId(value) {
+          return value is string && value.matches('[A-Za-z0-9_-]{1,100}');
+        }
+        function preservesReferences(d) {
+          // Reject stale clients dropping a new reference on full replacement.
+          return (kind != 'imports' || d.origin == resource.data.origin)
+            && (d.get('deleted', false) ||
+              !d.diff(resource.data).removedKeys().hasAny(['cardId','accountId']));
+        }
+        function shortString(value, limit) {
+          return value is string && value.size() <= limit;
+        }
+        function isValidImport(d) {
+          let fields = ['batch','origin','name','date','amount','status',
+            'target','reason','method','cat','first'];
+          return d.keys().hasAll(fields)
+            && d.keys().hasOnly(fields.concat(['rev','op','deleted','conflict']))
+            && d.batch is string
+            && d.batch.matches('[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}')
+            && d.origin is string && d.origin.matches('(account|card):[A-Za-z0-9_-]{1,100}')
+            && text(d.name,1024) && civilDate(d.date) && month(d.first)
+            && cents(d.amount) && d.amount > 0 && text(d.cat,256)
+            && d.status in ['pending','new','linked','ignored','payment','conflict','reverted']
+            && d.method in ['credit','income','debit','pix']
+            && shortString(d.target,512) && d.target.matches('[^/]*')
+            && shortString(d.reason,256)
+            && shortString(d.get('conflict',''),512);
+        }
         function isValidEntry(d) {
           let required = ['name','amount','cat','date','method','count','fixed','first','due'];
-          let optional = ['rev','op','deleted','stop','group','estimated','base'];
+          let optional = ['rev','op','deleted','stop','group','estimated','base','cardId','accountId'];
           return d.keys().hasOnly(required.concat(optional))
+            && localId(d.get('accountId','main')) && localId(d.get('cardId','main'))
             && (kind == 'overrides' || (d.keys().hasAll(required) && !('base' in d)))
             && text(d.get('name','_'), 1024) && text(d.get('cat','_'), 256)
             && cents(d.get('amount', 0)) && day(d.get('due', 1))
@@ -119,16 +155,18 @@ service cloud.firestore {
         }
         function isValidPayload(d) {
           let common = ['rev','op','deleted'];
-          return (kind != 'payments' && d.get('deleted',false) && d.keys().hasOnly(common))
+          return (!(kind in ['payments','imports']) && d.get('deleted',false) && d.keys().hasOnly(common))
             || (kind in ['transactions','overrides'] && isValidEntry(d))
             || (kind == 'payments' && !d.get('deleted',false) && d.keys().hasOnly(common.concat(['history']))
               && isValidPayment(d.history))
             || (kind == 'budgets' && d.keys().hasOnly(common.concat(['amount'])) && cents(d.amount))
-            || (kind == 'cards' && d.keys().hasOnly(common.concat(['name','due','close','limit','dueNext','keepClosingMonth']))
+            || (kind == 'cards' && d.keys().hasOnly(common.concat(['name','due','close','limit','dueNext','keepClosingMonth','accountId']))
+              && localId(d.get('accountId','main'))
               && d.get('dueNext', false) is bool
               && d.get('keepClosingMonth', false) is bool
               && text(d.name,256) && day(d.due) && day(d.close) && cents(d.limit))
-            || (kind == 'categories' && d.keys().hasOnly(common.concat(['name'])) && text(d.name,256));
+            || (kind in ['categories','accounts'] && d.keys().hasOnly(common.concat(['name'])) && text(d.name,256))
+            || (kind == 'imports' && isValidImport(d));
         }
         function isValidRecord(d) {
           return d.rev is int && d.rev >= 1 && d.rev <= 9007199254740991
@@ -136,8 +174,10 @@ service cloud.firestore {
         }
         allow read: if isV2Owner();
         allow create: if isV2Owner() && uidUnchanged() && isValidRecord(request.resource.data)
+          && (!(kind in ['cards','accounts']) || localId(id))
           && request.resource.data.rev == 1;
         allow update: if isV2Owner() && uidNotModified() && isValidRecord(request.resource.data)
+          && preservesReferences(request.resource.data)
           && request.resource.data.rev == resource.data.rev + 1
           && request.resource.data.op != resource.data.op;
       }

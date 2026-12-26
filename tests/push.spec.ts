@@ -16,6 +16,7 @@ test("PWA · inscrição, teste, notificação e confirmação única", async ({
       export const login=()=>{},needsVerification=()=>false, registerAccount=()=>{},sendConfirmation=()=>{},logout=()=>{},trusted=()=>false;
       export const demo=()=>({data:fresh(),book:empty(),name:"Demo"});
       export function subscribe(uid,update){update(demo());return []}
+      export async function sendBlock(){throw Error("Unexpected import")}
       export async function write(uid,d,changes){window.writes.push(...changes)}
     `,
   };

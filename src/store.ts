@@ -1,3 +1,5 @@
+import { refs, changesFor } from "./decisions";
+import type { Decision } from "./imports";
 import { initializeApp } from "firebase/app";
 import {
   getAuth,
@@ -278,6 +280,35 @@ export async function write(
         );
       tx.set(ref, next);
     });
+  });
+}
+export async function sendBlock(uid: string, items: Decision[], op: string) {
+  if (!uid || uid !== auth.currentUser?.uid) throw Error("A sessão mudou.");
+  const base = path(uid) + "/versions/v2/";
+  const paths = new Set(
+    items.flatMap((i) => refs(i).map(([kind, id]) => kind + "/" + id)),
+  );
+  await runTransaction(db(), async (tx) => {
+    const d = fresh();
+    await Promise.all(
+      [...paths].map(async (p) => {
+        const snap = await tx.get(doc(db(), base + p));
+        if (snap.exists())
+          Object.assign(d[p.split("/")[0] as Kind], { [snap.id]: snap.data() });
+      }),
+    );
+    if (uid !== auth.currentUser?.uid) throw Error("A sessão mudou.");
+    for (const item of items) {
+      for (const c of changesFor(item, d)) {
+        const old = d[c.kind][c.id];
+        tx.set(doc(db(), base + c.kind + "/" + c.id), {
+          ...c.value,
+          rev: (old?.rev || 0) + 1,
+          op,
+          deleted: !!c.remove,
+        });
+      }
+    }
   });
 }
 export function demo(): State {

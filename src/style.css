@@ -1180,3 +1180,49 @@ input::placeholder {
     scroll-behavior: auto !important;
   }
 }
+
+.imports,
+.import-row,
+.imports label,
+.imports input,
+.imports select {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.import-row {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--sub);
+  border: 1px solid var(--line);
+}
+.import-row summary {
+  cursor: pointer;
+}
+.import-row summary small {
+  display: block;
+  margin-top: 4px;
+}
+.import-row[open] > .stack {
+  padding-top: 12px;
+  animation: appear 0.2s ease;
+}
+.import-row[open] summary,
+.bank-choice[aria-pressed="true"] {
+  color: var(--blue);
+}
+.imports [role="alert"] {
+  color: var(--red);
+}
+.imports input[type="file"]::file-selector-button {
+  color: var(--blue);
+  margin-right: 10px;
+}
+.imports .line {
+  white-space: normal;
+  text-align: left;
+}
+.bank-choice .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -57,6 +57,20 @@ const data = {
   overrides: { base: "2026-12", cat: "food" },
   budgets: { amount: 4000 },
   categories: { name: "Casa" },
+  accounts: { name: "Conta pessoal" },
+  imports: {
+    batch: "76479332-1c85-4bfc-a67e-5a91079a86a8",
+    origin: "card:main",
+    name: "Café",
+    date: "2026-12-21",
+    amount: 1100,
+    status: "pending",
+    target: "",
+    reason: "",
+    method: "credit",
+    cat: "food",
+    first: "2026-12",
+  },
 };
 const row = { rev: 1, op: "first", ...data.transactions };
 try {
@@ -72,15 +86,110 @@ try {
   );
   const change = { rev: 2, op: "closing" };
   await assertFails(updateDoc(closing, { ...change, keepClosingMonth: "no" }));
-  await assertSucceeds(updateDoc(closing, { ...change, keepClosingMonth: true }));
+  await assertSucceeds(
+    updateDoc(closing, { ...change, keepClosingMonth: true }),
+  );
   for (const dueNext of [null, 0, "true"]) {
     await assertFails(setDoc(card, { ...legacyCard, dueNext }));
   }
   await assertSucceeds(setDoc(card, { ...legacyCard, dueNext: true }));
   await assertFails(updateDoc(card, { rev: 2, op: "cycle", dueNext: "false" }));
-  await assertSucceeds(updateDoc(card, { rev: 2, op: "cycle", dueNext: false }));
+  await assertSucceeds(
+    updateDoc(card, { rev: 2, op: "cycle", dueNext: false }),
+  );
   await assertSucceeds(
     updateDoc(card, { rev: 3, op: "legacy", dueNext: deleteField() }),
+  );
+  for (const kind of ["cards", "transactions", "overrides"]) {
+    const ref = doc(user, version + kind + "/assigned");
+    const original = {
+      ...data[kind],
+      rev: 1,
+      op: "create",
+      accountId: "bank-1",
+    };
+    if (kind !== "cards") original.cardId = "other_card";
+    const fields = kind === "cards" ? ["accountId"] : ["accountId", "cardId"];
+    for (const field of fields) {
+      for (const value of [null, "", "a".repeat(101), "other/users", 3]) {
+        await assertFails(setDoc(ref, { ...original, [field]: value }));
+      }
+    }
+    await assertSucceeds(setDoc(ref, original));
+    for (const field of fields) {
+      await assertFails(updateDoc(ref, { ...change, [field]: deleteField() }));
+      await assertFails(updateDoc(ref, { ...change, [field]: "/" }));
+    }
+    await assertSucceeds(
+      updateDoc(ref, {
+        ...change,
+        ...Object.fromEntries(fields.map((field) => [field, "main"])),
+      }),
+    );
+    await assertSucceeds(setDoc(ref, { rev: 3, op: "archive", deleted: true }));
+  }
+  for (const kind of ["cards", "accounts"]) {
+    await assertFails(
+      setDoc(doc(user, version + kind + "/bad id"), {
+        ...data[kind],
+        op: "create",
+        rev: 1,
+      }),
+    );
+  }
+  const imported = doc(user, version + "imports/from_bank");
+  const initial = {
+    ...data.imports,
+    op: "create",
+    rev: 1,
+    origin: "account:main",
+    method: "debit",
+  };
+  await assertSucceeds(setDoc(imported, initial));
+  const invalidRef = doc(user, version + "imports/bad");
+  for (const invalid of [
+    { batch: "not-a-uuid" },
+    { origin: "account:b/other" },
+    { origin: "unknown:main" },
+    { target: "users/other" },
+    { target: "x".repeat(513) },
+    { reason: "x".repeat(257) },
+    { conflict: "x".repeat(513) },
+    { conflict: {} },
+    { amount: 0 },
+    { amount: 0.5 },
+    { date: "2026-11" },
+    { first: "2026-99" },
+    { cat: "" },
+    { name: null },
+    { method: "legacy" },
+    { status: "invalid" },
+    { raw: "bank file" },
+  ]) {
+    await assertFails(setDoc(invalidRef, { ...initial, ...invalid }));
+    await assertFails(updateDoc(imported, { ...change, ...invalid }));
+  }
+  await assertFails(updateDoc(imported, { ...change, origin: "card:main" }));
+  for (const field of Object.keys(data.imports)) {
+    await assertFails(
+      updateDoc(imported, { ...change, [field]: deleteField() }),
+    );
+  }
+  await assertSucceeds(
+    updateDoc(imported, {
+      ...change,
+      status: "conflict",
+      conflict: "new",
+      target: "old_2026-12_1",
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(imported, {
+      rev: 3,
+      op: "resolve",
+      status: "linked",
+      conflict: deleteField(),
+    }),
   );
   for (const kind of [
     "transactions",
@@ -89,6 +198,8 @@ try {
     "overrides",
     "budgets",
     "categories",
+    "accounts",
+    "imports",
   ]) {
     const path = version + kind;
     const ref = doc(user, path, "item");
