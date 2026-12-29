@@ -2059,8 +2059,13 @@ function Workspace({
           </div>
           {paidRows.map((r) => (
             <div className="line" key={r.id}>
-              <input
-                type="checkbox"
+              <Toggle
+                label={
+                  <>
+                    {r.name}
+                    <small>Até {money(remaining(r))}</small>
+                  </>
+                }
                 aria-label={"Selecionar " + r.name}
                 checked={!!payValues[r.id]}
                 onChange={(e) =>
@@ -2070,10 +2075,6 @@ function Workspace({
                   })
                 }
               />
-              <span className="grow">
-                {r.name}
-                <small>Até {money(remaining(r))}</small>
-              </span>
               <input
                 className="short"
                 inputMode="decimal"

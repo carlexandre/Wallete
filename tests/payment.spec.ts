@@ -28,12 +28,27 @@ for (const [device, width, height] of [
     await tap("Registrar pagamento");
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();
+    const toggle = modal.getByRole("switch").first();
+    const amount = modal.locator("input.short").first();
+    const confirm = modal.getByRole("button", { name: /^Confirmar/ });
+    const original = await amount.inputValue();
+    const total = await confirm.innerText();
+    await expect(toggle).toBeChecked();
+    await expect(toggle).toHaveCSS("opacity", "0");
+    await expect(modal.locator(".switch-track").first()).toBeVisible();
+    await toggle.tap();
+    await expect(toggle).not.toBeChecked();
+    await expect(amount).toHaveValue("");
+    await expect(confirm).not.toHaveText(total);
+    await toggle.tap();
+    await expect(amount).toHaveValue(original);
+    await expect(confirm).toHaveText(total);
     // Simula uma lista longa, mesmo no tablet, sem gravar compras.
     await modal.evaluate((el) => {
       const row = el.querySelector("form .line")!;
       for (let i = 0; i < 15; i++) {
         const copy = row.cloneNode(true) as HTMLElement;
-        copy.querySelector(".grow")!.textContent = "Estabelecimento".repeat(5);
+        copy.querySelector(".switch-option > span")!.textContent = "Estabelecimento".repeat(5);
         row.after(copy);
       }
     });

@@ -678,6 +678,15 @@ html:has(.payment-dialog[open]) {
 .payment-dialog form .spread {
   flex-wrap: wrap;
 }
+.payment-dialog .switch-option {
+  flex: 1;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.payment-dialog .switch-option > span:first-child {
+  min-width: 0;
+}
 .payment-dialog input[type="date"] {
   -webkit-appearance: none;
   appearance: none;
