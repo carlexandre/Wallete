@@ -660,6 +660,35 @@ dialog[open] {
 body:has(dialog[open]) {
   overflow: hidden;
 }
+html:has(.payment-dialog[open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.payment-dialog {
+  position: fixed;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: none;
+  touch-action: pan-y pinch-zoom;
+}
+.payment-dialog .sheet {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.payment-dialog form .spread {
+  flex-wrap: wrap;
+}
+.payment-dialog input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  max-width: 100%;
+  height: 46px;
+  padding-block: 0;
+}
+.payment-dialog input::-webkit-date-and-time-value {
+  min-width: 0;
+  text-align: left;
+}
 .sheet {
   padding: 22px;
   outline: none;

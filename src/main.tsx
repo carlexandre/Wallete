@@ -1669,6 +1669,7 @@ function Workspace({
       )}
       <dialog
         ref={dialog}
+        className={modal === "pay" ? "payment-dialog" : undefined}
         onCancel={() => open(null)}
         onClick={(e) => {
           if (e.target === dialog.current && !busy) open(null);

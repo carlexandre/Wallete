@@ -1,0 +1,65 @@
+import { test, expect, devices } from "@playwright/test";
+
+test.use({ browserName: "webkit", channel: undefined });
+
+for (const [device, width, height] of [
+  ["iPhone SE", 320, 568],
+  ["iPhone 13", 390, 844],
+  ["iPad Pro 11", 834, 1194],
+] as const) {
+  test("Pagamento da fatura só rola na vertical · " + device, async ({ browser }) => {
+    const page = await browser.newPage({
+      ...devices[device],
+      viewport: { width, height },
+      reducedMotion: "reduce",
+      serviceWorkers: "block",
+    });
+    if (!process.env.TEST_URL) {
+      await page.route("https://wallete.test/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        return route.fulfill({ path: "dist" + (path === "/" ? "/index.html" : path) });
+      });
+    }
+    await page.goto(process.env.TEST_URL || "https://wallete.test/");
+    const tap = (name: string) =>
+      page.getByRole("button", { name, exact: true }).tap();
+    await tap("Explorar com dados fictícios");
+    await tap("Fatura");
+    await tap("Registrar pagamento");
+    const modal = page.getByRole("dialog");
+    await expect(modal).toBeVisible();
+    // Simula uma lista longa, mesmo no tablet, sem gravar compras.
+    await modal.evaluate((el) => {
+      const row = el.querySelector("form .line")!;
+      for (let i = 0; i < 15; i++) {
+        const copy = row.cloneNode(true) as HTMLElement;
+        copy.querySelector(".grow")!.textContent = "Estabelecimento".repeat(5);
+        row.after(copy);
+      }
+    });
+    const initial = await modal.boundingBox();
+    const top = await page.evaluate(() => scrollY);
+    await expect(modal).toHaveCSS("overflow-x", "hidden");
+    await expect(modal).toHaveCSS("overflow-y", "auto");
+    await expect(page.locator("html")).toHaveCSS("overflow-y", "hidden");
+    if (await page.evaluate(() => CSS.supports("overscroll-behavior-y", "none"))) {
+      await expect(modal).toHaveCSS("overscroll-behavior-y", "none");
+    }
+    const pos = await modal.evaluate((el) => {
+      el.scrollTo(150, el.scrollHeight);
+      return [el.scrollLeft, el.scrollTop, el.scrollWidth - el.clientWidth];
+    });
+    expect(pos[0]).toBe(0);
+    expect(pos[1]).toBeGreaterThan(0);
+    expect(pos[2]).toBe(0);
+    await expect(modal.getByRole("button", { name: /^Confirmar/ })).toBeInViewport();
+    expect(await modal.boundingBox()).toEqual(initial);
+    expect(await page.evaluate(() => scrollY)).toBe(top);
+    await modal.evaluate((el) => el.scrollTo(0, 0));
+    await tap("Limpar seleção");
+    await tap("Pagar restante");
+    await tap("Fechar");
+    await expect(modal).not.toBeVisible();
+    await page.close();
+  });
+}
