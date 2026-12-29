@@ -1,6 +1,7 @@
 import { compare } from "./history";
 import { it, expect } from "vitest";
 import {
+  allocateInvoice,
   cycle,
   invoiceDates,
   day,
@@ -13,6 +14,20 @@ import {
   total,
   legacy,
 } from "./finance";
+it("abate R$ 900 por antiguidade, descontando pagamentos anteriores até o centavo", () => {
+  const rows = [
+    { id: "nova", date: "2026-12-20", amount: 80000, paid: 0 },
+    { id: "antiga", date: "2026-12-01", amount: 60000, paid: 10001 },
+    { id: "paga", date: "2026-11-30", amount: 4200, paid: 4200 },
+  ];
+  expect([...allocateInvoice(rows, cents("900"))]).toEqual([
+    ["antiga", 49999],
+    ["nova", 40001],
+  ]);
+  expect(allocateInvoice(rows, 129999).get("nova")).toBe(80000);
+  for (const invalid of [0, -1, 1.1, 130000])
+    expect(() => allocateInvoice(rows, invalid)).toThrow();
+});
 it("encerra somente a série antiga escolhida e preserva pagamentos", () => {
   const b = empty(),
     d = fresh();

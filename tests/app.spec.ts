@@ -41,7 +41,7 @@ for (const width of [375, 820, 1366])
     await btn("Mês anterior").click();
     await btn("Novo lançamento").click();
     await btn("Crédito").click();
-    await p.getByLabel("Valor total").fill("300,00");
+    await p.getByLabel("Valor total").fill("1300,00");
     await p.getByPlaceholder("Ex. Mercado São Luiz").fill("Mercado teste");
     await p
       .getByLabel("Fatura", { exact: true })
@@ -53,10 +53,22 @@ for (const width of [375, 820, 1366])
     await btn("Salvar lançamento").click();
     await btn("Fatura").click();
     await btn("Registrar pagamento").click();
+    await btn("Por compra").click();
     await btn("Limpar seleção").click();
     await p.getByLabel("Pagamento de Mercado teste").fill("250");
     await p.getByRole("button", { name: /Confirmar R/ }).click();
     await expect(p.getByText(/Faltam R/)).toBeVisible();
+    await btn("Registrar pagamento").click();
+    await p.getByLabel("Valor total pago").fill("900");
+    const projected = await p
+      .getByText("Saldo após pagamento")
+      .locator("..")
+      .locator("b")
+      .innerText();
+    await p.getByRole("button", { name: /Confirmar R.*900,00/ }).click();
+    await expect(
+      p.getByText("Restante", { exact: true }).locator("..").locator("b"),
+    ).toHaveText(projected);
     await btn("Gastos").click();
     await btn("Consumo").click();
     await p.screenshot({

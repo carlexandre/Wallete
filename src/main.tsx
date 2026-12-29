@@ -62,6 +62,7 @@ import {
 } from "lucide-react";
 import {
   ledger,
+  allocateInvoice,
   move,
   month,
   today,
@@ -630,6 +631,10 @@ function Workspace({
     [selectedMethod, selectMethod] = useState(false),
     [tagged, tag] = useState(false),
     [payValues, allocate] = useState<Record<string, string>>({});
+  const [payMode, setPayMode] = useState<"total" | "items" | "single">(
+    "single",
+  );
+  const [paidAmount, setPaidAmount] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!uid) return;
@@ -827,8 +832,10 @@ function Workspace({
     pick({ ...r, amount: r.originalAmount ?? r.amount });
     open("detail");
   }
-  function payment(rows: Row[]) {
+  function payment(rows: Row[], invoice: boolean) {
     const left = rows.filter((x) => remaining(x) > 0);
+    setPayMode(invoice ? "total" : "single");
+    setPaidAmount("");
     choose(left);
     allocate(Object.fromEntries(left.map((r) => [r.id, number(remaining(r))])));
     open("pay");
@@ -1011,11 +1018,11 @@ function Workspace({
       {action}
     </div>
   );
-  const paymentButton = (rows: Row[]) => (
+  const paymentButton = (rows: Row[], invoice = false) => (
     <button
       className="primary"
       disabled={!online || !rows.some((r) => remaining(r) > 0)}
-      onClick={() => payment(rows)}
+      onClick={() => payment(rows, invoice)}
     >
       <Check /> {!online ? "Conecte-se para pagar" : "Registrar pagamento"}
     </button>
@@ -1289,7 +1296,7 @@ function Workspace({
               <b>{value(billDue)}</b>
             </div>
           </div>
-          {paymentButton(bill)}
+          {paymentButton(bill, true)}
         </section>
       </div>
       <div className="stack">
@@ -1988,35 +1995,50 @@ function Workspace({
         </form>
       );
     if (k === "pay") {
-      const sum = paidRows.reduce((s, r) => {
-        try {
-          return s + cents(payValues[r.id] || "0");
-        } catch {
-          return s;
+      const byTotal = payMode === "total";
+      const balance = paidRows.reduce((s, r) => s + remaining(r), 0);
+      let parts = new Map<string, number>();
+      let problem = "";
+      try {
+        if (byTotal) {
+          if (paidAmount.trim())
+            parts = allocateInvoice(paidRows, cents(paidAmount));
+        } else {
+          for (const r of paidRows) {
+            const amount = cents(payValues[r.id] || "0");
+            if (amount > remaining(r))
+              throw Error("O valor supera o saldo de " + r.name + ".");
+            if (amount) parts.set(r.id, amount);
+          }
         }
-      }, 0);
+      } catch (e) {
+        problem = error(e);
+      }
+      const sum = [...parts.values()].reduce((s, part) => s + part, 0);
       return (
         <form
           className="stack"
           onSubmit={form((f) => {
             const date = String(f.get("date"));
             const writes: Write[] = [];
+            if (problem) throw Error(problem);
+            const current = new Map(
+              ledger(book, d, paidRows[0].first).due.map((r) => [r.id, r]),
+            );
             for (const r of paidRows) {
-              const amount = cents(payValues[r.id] || "0");
+              const amount = parts.get(r.id);
               if (!amount) continue;
-              const freshRow = ledger(book, d, r.first).due.find(
-                (v) => v.id === r.id,
-              );
+              const freshRow = current.get(r.id);
               if (
                 !freshRow ||
+                freshRow.method !== r.method ||
+                freshRow.cardId !== r.cardId ||
                 freshRow.amount !== r.amount ||
                 freshRow.paid !== r.paid
               )
                 throw Error(
                   "O saldo mudou. Feche e abra a fatura para conferir.",
                 );
-              if (amount > remaining(r))
-                throw Error("O valor supera o saldo de " + r.name + ".");
               writes.push({
                 kind: "payments",
                 id: r.id,
@@ -2031,63 +2053,140 @@ function Workspace({
             if (!writes.length) throw Error("Selecione ao menos um valor.");
             if (writes.length > 150)
               throw Error("Selecione até 150 compras por vez.");
-            save(writes, "Pagamento registrado");
+            save(writes, "Pagamento registrado · " + value(sum));
           })}
         >
           <h2>Registrar pagamento</h2>
+          {payMode !== "single" && (
+            <div
+              className="segment"
+              role="group"
+              aria-label="Forma de registro"
+            >
+              <button
+                type="button"
+                aria-pressed={byTotal}
+                onClick={() => {
+                  msg("");
+                  setPayMode("total");
+                }}
+              >
+                Valor total
+              </button>
+              <button
+                type="button"
+                aria-pressed={!byTotal}
+                onClick={() => {
+                  msg("");
+                  setPayMode("items");
+                }}
+              >
+                Por compra
+              </button>
+            </div>
+          )}
           {dateField("Data do pagamento", today())}{" "}
           <small>
             O registro atualiza seu orçamento. O pagamento é feito no banco.
           </small>
-          <div className="spread">
-            <button type="button" className="link" onClick={() => allocate({})}>
-              Limpar seleção
-            </button>
-            <button
-              type="button"
-              className="link"
-              onClick={() =>
-                allocate(
-                  Object.fromEntries(
-                    paidRows.map((r) => [r.id, number(remaining(r))]),
-                  ),
-                )
-              }
-            >
-              Pagar restante
-            </button>
-          </div>
-          {paidRows.map((r) => (
-            <div className="line" key={r.id}>
-              <Toggle
-                label={
-                  <>
-                    {r.name}
-                    <small>Até {money(remaining(r))}</small>
-                  </>
-                }
-                aria-label={"Selecionar " + r.name}
-                checked={!!payValues[r.id]}
-                onChange={(e) =>
-                  allocate({
-                    ...payValues,
-                    [r.id]: e.target.checked ? number(remaining(r)) : "",
-                  })
-                }
-              />
-              <input
-                className="short"
-                inputMode="decimal"
-                aria-label={"Pagamento de " + r.name}
-                placeholder="0,00"
-                value={payValues[r.id] || ""}
-                onChange={(e) =>
-                  allocate({ ...payValues, [r.id]: e.target.value })
-                }
-              />
-            </div>
-          ))}
-          {primary("Confirmar " + money(sum))}
+          {byTotal ? (
+            <>
+              <div className="spread">
+                <span>Em aberto</span>
+                <b>{value(balance)}</b>
+              </div>
+              <label>
+                Valor total pago (R$)
+                <input
+                  required
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  value={paidAmount}
+                  onChange={(e) => setPaidAmount(e.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="link"
+                onClick={() => setPaidAmount(number(balance))}
+              >
+                Pagar restante
+              </button>
+              <small>
+                O Wallete abate o valor das compras mais antigas primeiro. Para
+                escolher as compras, use “Por compra”.
+              </small>
+              {!problem && (
+                <div className="spread" aria-live="polite">
+                  <span>Saldo após pagamento</span>
+                  <b>{value(balance - sum)}</b>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="spread">
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => allocate({})}
+                >
+                  Limpar seleção
+                </button>
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() =>
+                    allocate(
+                      Object.fromEntries(
+                        paidRows.map((r) => [r.id, number(remaining(r))]),
+                      ),
+                    )
+                  }
+                >
+                  Pagar restante
+                </button>
+              </div>
+              {paidRows.map((r) => (
+                <div className="line" key={r.id}>
+                  <Toggle
+                    label={
+                      <>
+                        {r.name}
+                        <small>Até {money(remaining(r))}</small>
+                      </>
+                    }
+                    aria-label={"Selecionar " + r.name}
+                    checked={!!payValues[r.id]}
+                    onChange={(e) =>
+                      allocate({
+                        ...payValues,
+                        [r.id]: e.target.checked ? number(remaining(r)) : "",
+                      })
+                    }
+                  />
+                  <input
+                    className="short"
+                    inputMode="decimal"
+                    aria-label={"Pagamento de " + r.name}
+                    placeholder="0,00"
+                    value={payValues[r.id] || ""}
+                    onChange={(e) =>
+                      allocate({ ...payValues, [r.id]: e.target.value })
+                    }
+                  />
+                </div>
+              ))}
+            </>
+          )}
+          {problem && <p role="alert">{problem}</p>}
+          <button className="primary" disabled={busy || !!problem || !sum}>
+            {busy
+              ? "Aguarde…"
+              : sum && !problem
+                ? "Confirmar " + value(sum)
+                : "Confirmar pagamento"}
+          </button>
         </form>
       );
     }

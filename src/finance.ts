@@ -215,6 +215,24 @@ export const fresh = (): Data => ({
 });
 export const total = (rows: { amount: number }[]) =>
   rows.reduce((a, b) => a + b.amount, 0);
+export function allocateInvoice(
+  rows: Pick<Row, "id" | "date" | "amount" | "paid">[],
+  amount: number,
+) {
+  if (!Number.isSafeInteger(amount) || amount <= 0)
+    throw Error("Informe um valor maior que zero.");
+  const parts = new Map<string, number>();
+  let left = amount;
+  for (const row of [...rows].sort((a, b) => a.date.localeCompare(b.date))) {
+    const part = Math.min(left, row.amount - row.paid);
+    if (part <= 0) continue;
+    parts.set(row.id, part);
+    left -= part;
+    if (!left) break;
+  }
+  if (left) throw Error("O valor excede o saldo em aberto da fatura.");
+  return parts;
+}
 export function legacy(book: Book, m: string, data?: Data) {
   const result: Row[] = [];
   for (const income of [false, true]) {
