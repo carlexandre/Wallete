@@ -69,6 +69,33 @@ for (const width of [375, 820, 1366])
     await expect(
       p.getByText("Restante", { exact: true }).locator("..").locator("b"),
     ).toHaveText(projected);
+    const history = p.locator(".payment-history");
+    await expect(history.locator(".line")).toHaveCount(2);
+    await history
+      .getByRole("button", { name: /Editar pagamento de R.*900,00/ })
+      .click();
+    const editPayment = p.getByRole("dialog");
+    await editPayment.getByLabel("Data do pagamento").fill("2026-12-12");
+    await editPayment.getByLabel("Valor pago").fill("850,30");
+    await btn("Salvar pagamento").click();
+    await expect(
+      history.getByRole("button", {
+        name: /Editar pagamento de R.*850,30 em 12\/12\/2026/,
+      }),
+    ).toBeVisible();
+    const removePayment = history.getByRole("button", {
+      name: /Excluir pagamento de R.*850,30/,
+    });
+    await removePayment.click();
+    await btn("Cancelar").click();
+    await expect(history.locator(".line")).toHaveCount(2);
+    await removePayment.click();
+    await btn("Excluir pagamento").click();
+    await expect(history.locator(".line")).toHaveCount(1);
+    await expect(history).toContainText("250,00");
+    await expect(
+      p.getByText("Pago", { exact: true }).locator("..").locator("b"),
+    ).toContainText("250,00");
     await btn("Gastos").click();
     await btn("Consumo").click();
     await p.screenshot({

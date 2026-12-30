@@ -101,6 +101,12 @@ import {
 } from "./store";
 import "./style.css";
 import { compare } from "./history";
+import {
+  addPayment,
+  invoicePayments,
+  revisePayment,
+  type InvoicePayment,
+} from "./invoicePayments";
 import { appleDefaults, applePurchase, previousPurchase } from "./apple";
 const Chart = lazy(() => import("./Chart"));
 const tabs = ["Início", "Fatura", "Gastos", "Extrato", "Ajustes"];
@@ -579,6 +585,8 @@ type Modal =
   | "new"
   | "edit"
   | "pay"
+  | "editPayment"
+  | "deletePayment"
   | "card"
   | "budget"
   | "detail"
@@ -635,6 +643,7 @@ function Workspace({
     "single",
   );
   const [paidAmount, setPaidAmount] = useState("");
+  const [selectedPayment, selectPayment] = useState<InvoicePayment>();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!uid) return;
@@ -755,6 +764,7 @@ function Workspace({
     billTotal = total(bill),
     billDue = bill.reduce((n, r) => n + remaining(r), 0);
   const { dueDate, closeDate } = invoiceDates(m, card);
+  const paymentHistory = invoicePayments(bill, d);
 
   const budget = d.budgets[m + "_all"]?.amount || 0;
   const value = (x: number) => (hidden ? "••••" : money(x));
@@ -1298,6 +1308,63 @@ function Workspace({
           </div>
           {paymentButton(bill, true)}
         </section>
+        <section className="panel payment-history">
+          {header("Histórico de pagamentos")}
+          {!paymentHistory.length && (
+            <small>Nenhum pagamento nesta fatura.</small>
+          )}
+          {paymentHistory.map((p) => (
+            <div className="line" key={p.key}>
+              <span className="grow">
+                <b className="green">{value(p.amount)}</b>
+                <small>
+                  {pretty(p.date)} ·{" "}
+                  {p.parts.length === 1
+                    ? "1 compra"
+                    : p.parts.length + " compras"}
+                </small>
+              </span>
+              <button
+                className="circle"
+                aria-label={
+                  "Editar pagamento de " +
+                  value(p.amount) +
+                  " em " +
+                  pretty(p.date)
+                }
+                disabled={!online || !!pending}
+                onClick={() => {
+                  selectPayment(p);
+                  setPaidAmount(number(p.amount));
+                  open("editPayment");
+                }}
+              >
+                <Pencil size={18} />
+              </button>
+              <button
+                className="circle red"
+                aria-label={
+                  "Excluir pagamento de " +
+                  value(p.amount) +
+                  " em " +
+                  pretty(p.date)
+                }
+                disabled={!online || !!pending}
+                onClick={() => {
+                  selectPayment(p);
+                  open("deletePayment");
+                }}
+              >
+                <Trash2 size={18} />
+              </button>
+            </div>
+          ))}
+          {paymentHistory.length > 0 && (!online || !!pending) && (
+            <small>
+              Para editar ou excluir, conecte-se e aguarde a sincronização.
+            </small>
+          )}
+        </section>
       </div>
       <div className="stack">
         <section className="panel">
@@ -1676,7 +1743,13 @@ function Workspace({
       )}
       <dialog
         ref={dialog}
-        className={modal === "pay" ? "payment-dialog" : undefined}
+        className={
+          modal === "pay" ||
+          modal === "editPayment" ||
+          modal === "deletePayment"
+            ? "payment-dialog"
+            : undefined
+        }
         onCancel={() => open(null)}
         onClick={(e) => {
           if (e.target === dialog.current && !busy) open(null);
@@ -1994,6 +2067,96 @@ function Workspace({
           {primary("Salvar orçamento")}
         </form>
       );
+    if ((k === "editPayment" || k === "deletePayment") && selectedPayment) {
+      const p = selectedPayment;
+      const removing = k === "deletePayment";
+      const available = billDue + p.amount;
+      let amount = 0;
+      let issue = "";
+      if (!removing && paidAmount.trim()) {
+        try {
+          amount = cents(paidAmount);
+          if (amount <= 0) issue = "Informe um valor maior que zero.";
+          if (amount > available)
+            issue = "O valor excede o saldo desta fatura.";
+        } catch (e) {
+          issue = error(e);
+        }
+      }
+      return (
+        <form
+          className="stack"
+          onSubmit={form((f) => {
+            if (!online || pending)
+              throw Error("Aguarde a sincronização para alterar o pagamento.");
+            if (issue || (!removing && !amount))
+              throw Error(issue || "Informe o valor.");
+            const changes = revisePayment(
+              bill,
+              d,
+              p,
+              removing ? null : { amount, date: String(f.get("date")) },
+            );
+            save(
+              changes,
+              removing ? "Pagamento excluído" : "Pagamento atualizado",
+            );
+          })}
+        >
+          <h2>{removing ? "Excluir pagamento?" : "Editar pagamento"}</h2>
+          <small>
+            {card.name} · Fatura de {title(m)}
+          </small>
+          {removing ? (
+            <p>
+              O pagamento de <b>{value(p.amount)}</b> em {pretty(p.date)} será
+              removido do Wallete. As compras e os outros pagamentos serão
+              mantidos. Isso não cancela o pagamento no banco.
+            </p>
+          ) : (
+            <>
+              {dateField("Data do pagamento", p.date)}
+              <label>
+                Valor pago (R$)
+                <input
+                  required
+                  inputMode="decimal"
+                  value={paidAmount}
+                  onChange={(e) => setPaidAmount(e.target.value)}
+                />
+              </label>
+              {issue && <p role="alert">{issue}</p>}
+              <small>
+                Ao reduzir o valor, as compras mais recentes voltam a ficar em
+                aberto primeiro. Um aumento abate o saldo mais antigo.
+              </small>
+            </>
+          )}
+          {!issue && (removing || !!amount) && (
+            <div className="spread" aria-live="polite">
+              <span>Novo saldo em aberto</span>
+              <b>{value(available - amount)}</b>
+            </div>
+          )}
+          <button
+            className={removing ? "primary delete-payment" : "primary"}
+            disabled={
+              busy || !online || !!pending || !!issue || (!removing && !amount)
+            }
+          >
+            {removing ? "Excluir pagamento" : "Salvar pagamento"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            className="link"
+            onClick={() => open(null)}
+          >
+            Cancelar
+          </button>
+        </form>
+      );
+    }
     if (k === "pay") {
       const byTotal = payMode === "total";
       const balance = paidRows.reduce((s, r) => s + remaining(r), 0);
@@ -2021,6 +2184,7 @@ function Workspace({
           onSubmit={form((f) => {
             const date = String(f.get("date"));
             const writes: Write[] = [];
+            const groupId = crypto.randomUUID();
             if (problem) throw Error(problem);
             const current = new Map(
               ledger(book, d, paidRows[0].first).due.map((r) => [r.id, r]),
@@ -2042,12 +2206,7 @@ function Workspace({
               writes.push({
                 kind: "payments",
                 id: r.id,
-                value: {
-                  history: [
-                    ...(d.payments[r.id]?.history || []),
-                    { date, amount },
-                  ],
-                },
+                value: addPayment(d.payments[r.id], { date, amount, groupId }),
               });
             }
             if (!writes.length) throw Error("Selecione ao menos um valor.");
@@ -2388,8 +2547,10 @@ function Workspace({
       const r = row,
         src = d.transactions[r.source],
         history = d.payments[r.id]?.history || [];
-      const locked = Object.keys(d.payments).some(
-        (id) => id === r.id || id.startsWith(r.source + "_"),
+      const locked = Object.entries(d.payments).some(
+        ([id, record]) =>
+          record.history.length > 0 &&
+          (id === r.id || id.startsWith(r.source + "_")),
       );
       const series = r.legacy ? !!r.legacySeries : src.fixed || src.count > 1;
       const stop = r.legacy ? r.id.slice(4, 11) : move(src.first, r.index);

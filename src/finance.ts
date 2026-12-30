@@ -168,7 +168,7 @@ export type Row = Entry & {
   pending?: boolean;
   part?: string;
 };
-export type Pay = { date: string; amount: number };
+export type Pay = { date: string; amount: number; groupId?: string };
 export type Revision = { rev: number; op: string; deleted?: boolean };
 export type Imported = {
   batch: string;
@@ -195,7 +195,12 @@ export type Tables = {
   accounts: { name: string };
   imports: Imported;
   transactions: Entry;
-  payments: { history: Pay[] };
+  payments: {
+    history: Pay[];
+    editIndex?: number;
+    legacyIndex?: number;
+    legacyGroup?: string;
+  };
   cards: Card;
   budgets: { amount: number };
   overrides: Partial<Entry> & { base?: string };

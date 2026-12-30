@@ -315,6 +315,51 @@ try {
   await assertFails(
     updateDoc(doc(user, base + "recurring/id"), { value: "wrong" }),
   );
+  const historyRef = doc(user, version + "payments/history");
+  const first = { ...payment, groupId: "pay-a" };
+  const second = { ...payment, groupId: "pay-b" };
+  const third = { ...payment, groupId: "pay-c" };
+  const revised = { ...second, amount: 90000, date: "2026-12-21" };
+  const changePayment = (rev, history, extra = {}) => ({
+    rev, history, op: "pay-" + rev, ...extra,
+  });
+  await assertFails(setDoc(historyRef, changePayment(1, [])));
+  await assertFails(setDoc(historyRef, changePayment(1, [first], { editIndex: 0 })));
+  await assertFails(setDoc(historyRef, changePayment(1, [{ ...first, groupId: "/" }])));
+  await assertSucceeds(setDoc(historyRef, changePayment(1, [first])));
+  await assertSucceeds(setDoc(historyRef, changePayment(2, [first, second])));
+  await assertSucceeds(setDoc(historyRef, changePayment(3, [first, second, third])));
+  const edit = changePayment(4, [first, revised, third], { editIndex: 1 });
+  for (const other of others) {
+    await assertFails(setDoc(doc(other, version + "payments/history"), edit));
+  }
+  for (const invalid of [
+    { rev: 3 }, { editIndex: 0 }, { editIndex: -1 }, { editIndex: 3 },
+    { editIndex: "1" }, { history: [first, first, third] },
+    { history: [first, { ...revised, amount: 0 }, third] },
+    { history: [first, { ...revised, date: "err" }, third] },
+    { history: [first, { ...revised, extra: 1 }, third] },
+    { history: [revised, third] }, { history: [third, first] },
+    { history: [first, revised, first] }, { history: [first] },
+    { history: [] }, { deleted: true },
+  ]) {
+    await assertFails(setDoc(historyRef, { ...edit, ...invalid }));
+  }
+  await assertSucceeds(setDoc(historyRef, edit));
+  await assertFails(deleteDoc(historyRef));
+  await assertSucceeds(setDoc(historyRef, changePayment(5, [first, third], { editIndex: 1 })));
+  await assertSucceeds(setDoc(historyRef, changePayment(6, [third], { editIndex: 0 })));
+  await assertSucceeds(setDoc(historyRef, changePayment(7, [], { editIndex: 0 })));
+  await assertSucceeds(setDoc(historyRef, changePayment(8, [payment])));
+  const legacyAppend = changePayment(9, [payment, second], { legacyGroup: "pay-8", legacyIndex: 0 });
+  for (const bad of [{ legacyGroup: "/" }, { legacyIndex: 1 }, { legacyIndex: 2 }]) {
+    await assertFails(setDoc(historyRef, { ...legacyAppend, ...bad }));
+  }
+  await assertSucceeds(setDoc(historyRef, legacyAppend));
+  await assertSucceeds(setDoc(historyRef, changePayment(10, [payment, revised], {
+    editIndex: 1, legacyGroup: "pay-8", legacyIndex: 0,
+  })));
+  await assertSucceeds(setDoc(historyRef, changePayment(11, [first, revised], { editIndex: 0 })));
   const otherSession = env.authenticatedContext("ana").firestore();
   const attempts = await Promise.allSettled(
     [user, otherSession].map((db, i) =>

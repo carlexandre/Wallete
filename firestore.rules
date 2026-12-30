@@ -20,7 +20,9 @@ rules_version = '2';
 // date (YYYY-MM-DD), amount (positive cents), status, method, cat (1..256),
 // first (YYYY-MM), target (0..512), reason (0..256), optional conflict (0..512).
 // No raw files, credentials or absolute document paths are needed.
-// payments: append-only history of {date, amount}. Payment balances
+// payments: history of {date, amount, groupId?}. Without editIndex only
+// appends are allowed. A correction can touch exactly one entry per row.
+// legacyIndex and legacyGroup preserve a pre-groupId operation. Payment balances
 // across multiple records are reconciled by the app, not by these rules.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -145,20 +147,43 @@ service cloud.firestore {
             && (!('stop' in d) || month(d.stop))
             && (!('date' in d) || civilDate(d.date) || (kind == 'overrides' && month(d.date)));
         }
-        function isValidPayment(history) {
-          let last = history[history.size() - 1];
+        function isValidPaymentItem(item) {
+          return item is map && item.keys().hasOnly(['amount','date','groupId'])
+            && cents(item.amount) && item.amount > 0 && civilDate(item.date)
+            && localId(item.get('groupId','legacy'));
+        }
+        function isValidCorrection(previous, history, i) {
+          let prefix = i == 0 ? [] : previous[0:i];
+          let suffix = i + 1 == previous.size() ? [] : previous[i+1:previous.size()];
+          return history.size() != previous.size()
+            ? (history.size() == previous.size() - 1 && history == prefix.concat(suffix))
+            : (history.size() > i
+              && isValidPaymentItem(history[i])
+              && (!('groupId' in previous[i]) || history[i].groupId == previous[i].groupId)
+              && history == prefix.concat([history[i]]).concat(suffix));
+        }
+        function isValidPayment(d) {
+          let history = d.history;
           let previous = resource == null ? [] : resource.data.history;
+          let legacy = d.get('legacyIndex', -1);
           return history is list && history.size() <= 10000
-            && history == previous.concat([last])
-            && last is map && last.keys().hasOnly(['amount','date'])
-            && cents(last.amount) && last.amount > 0 && civilDate(last.date);
+            && (legacy is int && legacy >= 0 && legacy < history.size()
+              ? (localId(d.legacyGroup) && !('groupId' in history[legacy]))
+              : (!('legacyIndex' in d) && !('legacyGroup' in d)))
+            && ('editIndex' in d
+              ? (d.editIndex is int && d.editIndex >= 0 && d.editIndex < previous.size()
+                ? isValidCorrection(previous, history, d.editIndex) : false)
+              : (history.size() == previous.size() + 1
+                ? (isValidPaymentItem(history[previous.size()])
+                  && history == previous.concat([history[previous.size()]])) : false));
         }
         function isValidPayload(d) {
           let common = ['rev','op','deleted'];
           return (!(kind in ['payments','imports']) && d.get('deleted',false) && d.keys().hasOnly(common))
             || (kind in ['transactions','overrides'] && isValidEntry(d))
-            || (kind == 'payments' && !d.get('deleted',false) && d.keys().hasOnly(common.concat(['history']))
-              && isValidPayment(d.history))
+            || (kind == 'payments' && !d.get('deleted',false)
+              && d.keys().hasOnly(common.concat(['history','editIndex','legacyIndex','legacyGroup']))
+              && isValidPayment(d))
             || (kind == 'budgets' && d.keys().hasOnly(common.concat(['amount'])) && cents(d.amount))
             || (kind == 'cards' && d.keys().hasOnly(common.concat(['name','due','close','limit','dueNext','keepClosingMonth','accountId']))
               && localId(d.get('accountId','main'))

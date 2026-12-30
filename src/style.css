@@ -675,6 +675,13 @@ html:has(.payment-dialog[open]) {
   width: 100%;
   overflow-wrap: anywhere;
 }
+.payment-history .line b {
+  font-size: 16px;
+}
+.payment-dialog .delete-payment {
+  background: #b42340;
+  color: white;
+}
 .payment-dialog form .spread {
   flex-wrap: wrap;
 }

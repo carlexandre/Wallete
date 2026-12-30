@@ -1,6 +1,7 @@
 import { cardFor, type Data, type Imported, type Kind } from "./finance";
 import type { Decision } from "./imports";
 import type { Write } from "./store";
+import { addPayment } from "./invoicePayments";
 export const openItem = (x: Imported) =>
   x.status === "pending" || x.status === "conflict";
 export const sourceId = (id: string) => "imp-" + id;
@@ -83,7 +84,7 @@ export function changesFor(decision: Decision, d: Data): Write[] {
       existing.deleted ||
       (existing.op !== prev?.op &&
         !(prev?.conflict === "new" && existing.rev === 1)) ||
-      d.payments[t + "_0"] ||
+      d.payments[t + "_0"]?.history.length ||
       d.overrides[t + "_0"]
     )
       return conflict("Lançamento alterado ou pago. Revise no extrato.");
@@ -134,12 +135,11 @@ export function changesFor(decision: Decision, d: Data): Write[] {
         {
           kind: "payments",
           id: v.target,
-          value: {
-            history: [
-              ...(pay?.history || []),
-              { amount: v.amount, date: v.date },
-            ],
-          },
+          value: addPayment(pay, {
+            amount: v.amount,
+            date: v.date,
+            groupId: sourceId(id),
+          }),
         },
       ];
     }
